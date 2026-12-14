@@ -101,8 +101,26 @@ export class Effects {
     this.smoke.spawn({ x: p.x, y: p.y, z: p.z, vx: rand(-1, 1), vy: rand(0, 2), vz: rand(-1, 1), life: rand(2, 3.5), s0: 1.5, s1: 7, c0: [0.9, 0.9, 0.9, 0.5], c1: [0.95, 0.95, 0.95, 0], drag: 0.6 });
   }
 
-  wingVapor(p, vel) {
-    this.smoke.spawn({ x: p.x, y: p.y, z: p.z, vx: vel.x * 0.85, vy: vel.y * 0.85, vz: vel.z * 0.85, life: 0.6, s0: 0.6, s1: 2.5, c0: [1, 1, 1, 0.35], c1: [1, 1, 1, 0], drag: 3 });
+  wingVapor(p, vel, k = 1) {
+    this.smoke.spawn({ x: p.x, y: p.y, z: p.z, vx: vel.x * 0.85, vy: vel.y * 0.85, vz: vel.z * 0.85, life: 0.6, s0: 0.6 * k, s1: 2.5 * k, c0: [1, 1, 1, 0.35], c1: [1, 1, 1, 0], drag: 3 });
+  }
+
+  // austretender Treibstoff / Kühlmittel aus beschädigter Tragfläche
+  leak(p, vel, lvl) {
+    this.smoke.spawn({ x: p.x, y: p.y, z: p.z, vx: vel.x * 0.92, vy: vel.y * 0.92, vz: vel.z * 0.92, life: 1.6 + lvl, s0: 0.5, s1: 3 + 3 * lvl, c0: [0.92, 0.93, 0.95, 0.35 + 0.3 * lvl], c1: [0.95, 0.95, 0.97, 0], drag: 1.6 });
+  }
+
+  // Auspuffflammen der Kolbenmotoren
+  exhaust(p, vel, k) {
+    const hot = Math.random() < 0.5;
+    this.fire.spawn({ x: p.x, y: p.y, z: p.z, vx: vel.x, vy: vel.y, vz: vel.z, life: 0.07, s0: 0.35 + 0.35 * k, s1: 0.15,
+      c0: hot ? [1, 0.55, 0.2, 0.5 * k] : [0.45, 0.6, 1, 0.45 * k], c1: [1, 0.4, 0.1, 0] });
+  }
+
+  // abgerissenes Bauteil (Tragfläche, Leitwerk) fliegt mit eigener Bahn weiter
+  addPart(obj, vel, impulse) {
+    this.parts ??= [];
+    this.parts.push({ obj, v: vel.clone().add(impulse), w: new THREE.Vector3(rand(-4, 4), rand(-2, 2), rand(-6, 6)), life: 9 });
   }
 
   update(dt, camPos, groundFn) {
@@ -120,12 +138,28 @@ export class Effects {
         this.debris.splice(i, 1);
       }
     }
+    for (let i = (this.parts?.length ?? 0) - 1; i >= 0; i--) {
+      const d = this.parts[i];
+      d.life -= dt;
+      d.v.y -= 9.81 * dt;
+      d.v.multiplyScalar(1 - 0.5 * dt);
+      d.obj.position.addScaledVector(d.v, dt);
+      d.obj.rotation.x += d.w.x * dt; d.obj.rotation.y += d.w.y * dt; d.obj.rotation.z += d.w.z * dt;
+      if (Math.random() < 0.6) this.smoke.spawn({ x: d.obj.position.x, y: d.obj.position.y, z: d.obj.position.z, life: 2.2, s0: 1.5, s1: 6, c0: [0.12, 0.12, 0.12, 0.6], c1: [0.35, 0.35, 0.35, 0], drag: 0.6 });
+      if (d.life <= 0 || d.obj.position.y < groundFn(d.obj.position.x, d.obj.position.z)) {
+        if (d.life > 0) this.explosion(d.obj.position, 0.5);
+        d.obj.parent?.remove(d.obj);
+        this.parts.splice(i, 1);
+      }
+    }
     this.smoke.update(dt);
     this.fire.update(dt);
   }
 
   clear() {
     this.smoke.clear(); this.fire.clear();
+    for (const d of this.parts ?? []) d.obj.parent?.remove(d.obj);
+    this.parts = [];
     for (const d of this.debris) this.scene.remove(d.m);
     this.debris = [];
   }

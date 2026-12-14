@@ -1,6 +1,8 @@
 // Instanzierte Billboards: Partikel (Rauch, Feuer, Funken) und Wolken – ein Draw-Call je System
 import * as THREE from 'three';
 
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
 const VERT = `
 attribute vec3 iPos;
 attribute vec4 iColor;
@@ -211,24 +213,47 @@ export class ParticleSystem {
 
 // ---------------------------------------------------------------- Wolken (statisch, sortiert)
 export class CloudField {
-  constructor(scene, map, fog, rng, quality = 1) {
+  // Haufenwolken: flache, dunklere Basis + hellere Türme, sonnenseitig aufgehellt.
+  // Positionen folgen derselben Bedeckungsfunktion wie die Wolkenschatten auf dem Terrain.
+  constructor(scene, map, fog, rng, quality = 1, cover = null, sunDir = new THREE.Vector3(0, 1, 0)) {
     const cl = map.clouds;
     const clusters = Math.round(cl.count * quality);
     const items = [];
     const ext = 16000;
     const tint = new THREE.Color(cl.tint);
-    for (let c = 0; c < clusters; c++) {
+    const sunC = new THREE.Color(map.sky.sunColor);
+    const sxz = new THREE.Vector2(sunDir.x, sunDir.z).normalize();
+    const base = (cl.min + cl.max) / 2;
+    let made = 0, tries = 0;
+    while (made < clusters && tries < clusters * 40) {
+      tries++;
       const cx = (rng() - 0.5) * 2 * ext, cz = (rng() - 0.5) * 2 * ext;
-      const cy = cl.min + rng() * (cl.max - cl.min);
-      const n = 5 + Math.floor(rng() * 7);
-      const spread = 350 + rng() * 500;
-      for (let i = 0; i < n; i++) {
-        const size = cl.size[0] + rng() * (cl.size[1] - cl.size[0]);
-        const dy = (rng() - 0.3) * 120;
-        const sh = 0.82 + 0.18 * (dy + 40) / 160;
+      const cov = cover ? cover(cx, cz) : 1;
+      if (cover && cov < 0.6) continue;
+      made++;
+      const cy = base + (rng() - 0.5) * (cl.max - cl.min) * 0.4;
+      const big = cover ? Math.min(1.6, 0.7 + (cov - 0.6) * 4) : 1;
+      const spread = (300 + rng() * 380) * big;
+      // Basis
+      const nb = 4 + Math.floor(rng() * 4);
+      for (let i = 0; i < nb; i++) {
+        const ox = (rng() - 0.5) * spread * 2, oz = (rng() - 0.5) * spread * 1.4;
+        const size = (cl.size[0] + rng() * (cl.size[1] - cl.size[0])) * 0.9 * big;
+        const sh = 0.7 + 0.08 * (ox * sxz.x + oz * sxz.y) / spread;
+        items.push({ x: cx + ox, y: cy + rng() * 30, z: cz + oz, s: size, r: (rng() - 0.5) * 0.25, f: Math.floor(rng() * 4), c: [tint.r * sh * 0.95, tint.g * sh * 0.97, tint.b * sh * 1.04, 0.85] });
+      }
+      // Türme
+      const nt = 3 + Math.floor(rng() * 5 * big);
+      for (let i = 0; i < nt; i++) {
+        const ox = (rng() - 0.5) * spread * 1.1, oz = (rng() - 0.5) * spread * 0.8;
+        const up = 70 + rng() * 220 * big;
+        const size = (cl.size[0] * 0.7 + rng() * (cl.size[1] - cl.size[0]) * 0.7) * big;
+        const sun = (ox * sxz.x + oz * sxz.y) / spread;
+        const sh = 0.86 + 0.14 * clamp01(up / 250) + 0.1 * sun;
+        const warm = clamp01(0.25 + 0.3 * sun);
         items.push({
-          x: cx + (rng() - 0.5) * spread * 2, y: cy + dy, z: cz + (rng() - 0.5) * spread,
-          s: size, r: (rng() - 0.5) * 0.4, f: Math.floor(rng() * 4), c: [tint.r * sh, tint.g * sh, tint.b * sh, 0.78 + rng() * 0.2],
+          x: cx + ox, y: cy + up, z: cz + oz, s: size, r: (rng() - 0.5) * 0.4, f: Math.floor(rng() * 4),
+          c: [(tint.r * (1 - warm) + sunC.r * warm) * sh, (tint.g * (1 - warm) + sunC.g * warm) * sh, (tint.b * (1 - warm) + sunC.b * warm) * sh, 0.8 + rng() * 0.15],
         });
       }
     }

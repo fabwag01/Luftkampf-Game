@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { steerToward } from './flight.js';
 import { GUNS, MISSILES, DIFFICULTY, ERA_INFO } from '../config.js';
 import { clamp, rand, DEG } from '../util.js';
+import { ballisticTof } from './weapons.js';
 
 const _f = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _t = new THREE.Vector3(), _r = new THREE.Vector3();
 
@@ -45,6 +46,7 @@ export class BotBrain {
     const era = ERA_INFO[e.era];
     e.firing = false;
     e.fireMissile = null;
+    e.airbrake = false;
     this.retarget -= dt; this.missileCD -= dt; this.flareCD -= dt; this.noiseT -= dt; this.jinkT -= dt;
     if (this.retarget <= 0 || !this.target || !this.target.alive || this.target.dying) {
       this.pickTarget(game);
@@ -172,10 +174,10 @@ export class BotBrain {
     if (!desired && tgt) {
       _t.copy(tgt.pos).sub(e.pos);
       const dist = _t.length();
-      const gunSpeed = GUNS[e.gunKinds[0]]?.speed ?? 800;
-      const tof = dist / (gunSpeed + speed * 0.3);
+      const gun = GUNS[e.gunKinds[0]];
+      const tof = Math.min(ballisticTof(gun, dist, speed * 0.9), 3);
       _p.copy(tgt.pos).addScaledVector(tgt.vel, tof).sub(e.vel.clone().multiplyScalar(tof * 0.05));
-      _p.y += 0.5 * 9.81 * 0.6 * tof * tof;
+      _p.y += 0.5 * 9.81 * tof * tof;
       const aimDir = _d.copy(_p).sub(e.pos).normalize().add(this.noise).normalize();
       desired = aimDir;
       mode = 'attack';
@@ -186,9 +188,12 @@ export class BotBrain {
       if (jet) throttle = dist > 3000 ? 1.12 : dist < 500 ? 0.85 : 1;
       else if (dist < 250 && _t.dot(tgt.vel) < 0) throttle = 0.55;
       // Kurvenkampf: Fahrt auf Eckgeschwindigkeit reduzieren, um enger zu drehen
-      const corner = (e.stats.maxG * 9.81) / e.stats.pitchRate;
-      if (dist < 900 && ang > 0.4 && speed > corner * 1.25) throttle = Math.min(throttle, 0.45);
-      if (speed < e.stats.stall * 1.35) throttle = jet ? 1 : 1;
+      const corner = e.stats.corner;
+      if (dist < 900 && ang > 0.4 && speed > corner * 1.2) { throttle = Math.min(throttle, 0.45); if (jet && speed > corner * 1.5) e.airbrake = true; }
+      if (speed < e.stats.stall * 1.5) throttle = jet ? 1.12 : 1;
+      // Überschießen vermeiden: nah dran und deutlich schneller
+      const closing = -_t.clone().normalize().dot(_r.copy(tgt.vel).sub(e.vel));
+      if (dist < 350 && closing > 45 && ang < 0.5) { throttle = 0.2; if (jet) e.airbrake = true; }
       if (ang < d.fireCone * DEG && dist < era.gunRange) e.firing = true;
       // Raketen
       if (jet && e.missiles?.length) {
@@ -200,7 +205,7 @@ export class BotBrain {
             this.lockT += dt;
             if (this.lockT > s.lockTime * (1.6 - d.skill) && this.missileCD <= 0) {
               e.fireMissile = { kind, target: tgt.id };
-              this.missileCD = rand(7, 13) * (1.4 - d.skill * 0.5);
+              this.missileCD = rand(11, 19) * (1.4 - d.skill * 0.5);
               this.lockT = 0;
             }
           } else this.lockT = Math.max(0, this.lockT - dt);
@@ -217,6 +222,8 @@ export class BotBrain {
     if (this.jinkT < 0) { this.jinkT = rand(3, 8); }
     this.mode = mode;
     steerToward(e, desired, c, { pitchGain, minPitch: mode === 'pullup' ? 0 : -0.45 });
+    // Abrissgefahr: Knüppel nachlassen (Propeller-Jäger haben keinen Anstellwinkel-Begrenzer)
+    if (!jet && (e.aoa ?? 0) > (e.aStall ?? 0.3) * 0.92 && c.pitch > 0.5) c.pitch = 0.5;
     if (mode === 'pullup' && agl < 200) c.roll *= 1.4;
     c.throttle = throttle;
     c.roll = clamp(c.roll, -1, 1);

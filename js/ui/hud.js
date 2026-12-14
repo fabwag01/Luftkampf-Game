@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { clamp, fmtTime, DEG } from '../util.js';
 import { MISSILES, GUNS } from '../config.js';
+import { ballisticTof } from '../sim/weapons.js';
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3();
 const TEAM_COL = { blue: '#5aa9ff', red: '#ff5a4f' };
@@ -75,6 +76,17 @@ export class Hud {
       const grd = g.createRadialGradient(this.W / 2, this.H / 2, this.H * 0.3, this.W / 2, this.H / 2, this.H * 0.8);
       grd.addColorStop(0, 'rgba(160,0,0,0)'); grd.addColorStop(1, `rgba(160,0,0,${clamp(this.hurtFlash, 0, 0.5)})`);
       g.fillStyle = grd; g.fillRect(0, 0, this.W, this.H);
+    }
+    if (me && me.alive && ((me.bo ?? 0) > 0.05 || (me.ro ?? 0) > 0.05)) {
+      const b = clamp(me.bo, 0, 1.2), r = clamp(me.ro, 0, 1.2);
+      const R = Math.max(this.W, this.H);
+      if (b > 0.05) {
+        const grd = g.createRadialGradient(this.W / 2, this.H / 2, R * (0.62 - 0.5 * Math.min(b, 1)), this.W / 2, this.H / 2, R * 0.75);
+        grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, `rgba(0,0,0,${clamp(b, 0, 1)})`);
+        g.fillStyle = grd; g.fillRect(0, 0, this.W, this.H);
+        if (b > 1) { g.fillStyle = `rgba(0,0,0,${clamp((b - 1) * 4, 0, 0.92)})`; g.fillRect(0, 0, this.W, this.H); }
+      }
+      if (r > 0.05) { g.fillStyle = `rgba(150,0,0,${clamp(r * 0.6, 0, 0.7)})`; g.fillRect(0, 0, this.W, this.H); }
     }
     if (game.showScores) this.scoreboard(game);
   }
@@ -157,12 +169,12 @@ export class Hud {
       g.restore();
     }
     // Vorhalte-Hilfe
-    if (game.settings.lead) this.leadMarker(game, cam, me, GUNS[me.gunKinds[0]].speed, 'rgba(255,190,90,0.9)', 1200);
+    if (game.settings.lead) this.leadMarker(game, cam, me, GUNS[me.gunKinds[0]], 'rgba(255,190,90,0.9)', 1200);
     this.instruments(game, me);
     this.minimap(game, me);
   }
 
-  leadMarker(game, cam, me, bulletSpeed, color, maxD) {
+  leadMarker(game, cam, me, gun, color, maxD) {
     const g = this.g;
     _f.set(0, 0, -1).applyQuaternion(me.quat);
     let best = null, ba = 0.5;
@@ -176,9 +188,9 @@ export class Hud {
     }
     if (!best) return null;
     const d = best.pos.distanceTo(me.pos);
-    const tof = d / (bulletSpeed + me.speed * 0.3);
+    const tof = Math.min(ballisticTof(gun, d, me.speed * 0.9), 3);
     _w.copy(best.pos).addScaledVector(best.vel, tof).addScaledVector(me.vel, -tof * 0.05);
-    _w.y += 0.5 * 9.81 * 0.6 * tof * tof;
+    _w.y += 0.5 * 9.81 * tof * tof;
     const p = this.proj(_w, cam);
     if (p.front) {
       g.strokeStyle = color; g.lineWidth = 1.5;
@@ -226,7 +238,7 @@ export class Hud {
     const r = clamp(this.H * 0.075, 42, 64);
     const x0 = 22 + r, y0 = this.H - 22 - r;
     g.fillStyle = 'rgba(20,18,15,0.55)';
-    const pw = r * 6.9 + 40, ph = r * 2 + 30;
+    const pw = r * 6.6 + 222, ph = r * 2 + 30;
     roundRect(g, 10, y0 - r - 14, pw, ph + 36, 12); g.fill();
     const kmh = me.speed * 3.6;
     this.gauge(x0, y0, r, 'FAHRT', kmh, 800, 'km/h', 8);
@@ -244,6 +256,7 @@ export class Hud {
     // Zustand
     const hp = clamp(me.hp / me.maxHp, 0, 1);
     const bx = x2 + r + 18, by = y0 - r + 4;
+    this.damageDiagram(me, bx + 158, by + 34);
     g.fillStyle = '#b8ad90'; g.fillText('ZUSTAND', bx, by);
     g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(bx, by + 6, 14, r * 1.7);
     g.fillStyle = hp > 0.5 ? '#9bc46b' : hp > 0.25 ? '#e2b13c' : '#e0553a';
@@ -257,6 +270,20 @@ export class Hud {
     g.fillText(`Steigen ${me.vel.y >= 0 ? '+' : ''}${me.vel.y.toFixed(0)} m/s`, bx + 26, by + 34);
     g.fillText(`G ${me.gload?.toFixed(1) ?? '1.0'}`, bx + 26, by + 52);
     if (me.reloading) { g.fillStyle = '#e2b13c'; g.fillText('NACHLADEN …', bx + 26, by + 70); }
+  }
+
+  // kleine Draufsicht: Baugruppen grün/gelb/rot
+  damageDiagram(me, x, y) {
+    const g = this.g, c = me.comp;
+    if (!c) return;
+    const col = (v) => (v > 0.66 ? '#8fcf6a' : v > 0.33 ? '#e2b13c' : v > 0 ? '#e0553a' : '#5a1f1a');
+    g.save(); g.translate(x, y);
+    g.fillStyle = col(c.wingL); g.fillRect(-34, -4, 28, 9);
+    g.fillStyle = col(c.wingR); g.fillRect(6, -4, 28, 9);
+    g.fillStyle = col(Math.min(c.engine, 1)); g.fillRect(-5, -26, 10, 16);
+    g.fillStyle = col(me.hp / me.maxHp); g.fillRect(-5, -10, 10, 26);
+    g.fillStyle = col(c.tail); g.fillRect(-14, 18, 28, 6);
+    g.restore();
   }
 
   minimap(game, me) {
@@ -386,6 +413,8 @@ export class Hud {
     g.fillText(`G ${(me.gload ?? 1).toFixed(1)}`, lx, ly + 18);
     g.fillText(`THR ${Math.round(Math.min(me.ctl.throttle, 1) * 100)}%${me.ctl.throttle > 1.001 ? ' AB' : ''}`, lx, ly + 36);
     g.fillText(`VS ${me.vel.y >= 0 ? '+' : ''}${Math.round(me.vel.y)}`, lx, ly + 54);
+    g.fillText(`α ${((me.aoa ?? 0) / DEG).toFixed(1)}°`, lx, ly + 72);
+    if (me.airbrake) g.fillText('BRAKE', lx, ly + 90);
     // Waffen unten rechts
     const rx = cx + this.W * 0.2 - 40, ry = this.H / 2 + 150;
     const sel = game.selWeapon;
@@ -432,7 +461,7 @@ export class Hud {
     }
     // Kanonen-Vorhalt
     if (sel === 'gun' || (lk && lk.target && lk.target.pos.distanceTo(me.pos) < 1300)) {
-      this.leadMarker(game, cam, me, GUNS[me.gunKinds[0]].speed, G, 1800);
+      this.leadMarker(game, cam, me, GUNS[me.gunKinds[0]], G, 1800);
     }
     g.restore();
     this.radar(game, me);

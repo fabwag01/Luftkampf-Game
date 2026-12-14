@@ -1,6 +1,6 @@
 // Moderne Kampfjets (eigene, fiktive Entwürfe): Falke, Habicht, Adler
 import * as THREE from 'three';
-import { PlaneKit, makeProfile, paint, cyl, box, lathe, loft } from './kit.js';
+import { PlaneKit, makeProfile, paint, cyl, box, lathe, loft, tube } from './kit.js';
 import { Simplex2, DEG, clamp, smoothstep } from '../util.js';
 import { teamRoundel, textTex } from './textures.js';
 
@@ -37,6 +37,28 @@ function teamDecals(k, team, wingKey, fusProf, z, y, size) {
   k.decalWing(wingKey, -1, { s: 0.6, u: 0.5, sx: size, sz: size, upper: true }, tex);
   k.decalWing(wingKey, 1, { s: 0.6, u: 0.5, sx: size, sz: size, upper: false }, tex);
   if (fusProf) k.decalFus(fusProf, z, y, size * 0.7, size * 0.7, tex);
+}
+
+// Staurohr, Anstellwinkelgeber, Antennen, Formationsleuchten, Täuschkörperwerfer, IRST, Tankstutzen
+function jetDetails(k, o) {
+  k.rod([0, o.noseY, o.noseZ + 0.05], [0, o.noseY, o.noseZ - 0.9], 0.018, 0xb8b8b8);
+  k.rod([0, o.noseY, o.noseZ - 0.6], [0, o.noseY, o.noseZ - 0.95], 0.009, 0x9a9a9a);
+  for (const sd of [1, -1]) {
+    k.add(box(0.12, 0.02, 0.05, sd * o.vaneW, o.noseY + 0.05, o.vaneZ), k.mats.dark);
+    k.formationLight(sd * (o.sideW + 0.02), 0.25, o.sideZ, 0.7, 0.07, sd * Math.PI / 2);
+    k.add(box(0.18, 0.08, 0.45, sd * 0.35, o.rearY, o.rearZ), k.mats.dark);
+  }
+  k.blade(0, o.topY, o.topZ, 0.16, 0.3, 0x3a3f44);
+  k.blade(0, o.botY, o.botZ, 0.14, 0.28, 0x3a3f44, true);
+  if (o.finX) for (const sd of [1, -1]) k.formationLight(sd * (o.finX + 0.03), o.finY * 0.55, o.finZ, 0.08, 0.9, sd * Math.PI / 2);
+  else for (const sd of [1, -1]) k.formationLight(sd * 0.04, o.finY * 0.55 + 0.6, o.finZ, 0.08, 0.9, sd * Math.PI / 2);
+  if (o.irst) {
+    const g = new THREE.SphereGeometry(0.12, 14, 10); g.translate(...o.irst);
+    k.add(g, k.mats.glass);
+  }
+  if (o.probe) {
+    k.add(tube([[0.48, 0.45, -4.6], [0.5, 0.55, -5.4], [0.42, 0.6, -6.1]], 0.035, 6), k.mats.dark);
+  }
 }
 
 // ======================================================================= Falke (leichter Mehrzweckjäger)
@@ -109,7 +131,9 @@ export function buildFalke(team = 'blue') {
   k.decalFus(prof, -5.0, -0.1, 0.62, 0.3, textTex('207', '#2a2f34', { w: 256, h: 128, size: 100 }));
   const wl = W[-1].point(1, 0.3, 'c'), wr = W[1].point(1, 0.3, 'c');
   k.navLights([wl.x, wl.y + 0.05, wl.z - 0.5], [wr.x, wr.y + 0.05, wr.z - 0.5], [0, 3.6, 6.0]);
-  return k.finish({ engine: [0, 0.1, 5.0], tail: [0, 0.5, 6.5], hitR: 6.5, length: 15.2, span: 10.1, jet: true });
+  jetDetails(k, { noseZ: -7.6, noseY: 0.05, vaneZ: -6.2, vaneW: 0.42, topY: 0.82, topZ: -1.2, botY: -0.62, botZ: -0.5, rearZ: 5.0, rearY: -0.5, finX: 0, finY: 3.0, finZ: 5.6, sideW: 0.8, sideZ: -1.0 });
+  k.airbrake(-0.6, 1.6, 0.8, 0.8, body);
+  return k.finish({ engine: [0, 0.1, 5.0], tail: [0, 0.5, 6.5], hitR: 6.5, length: 15.2, span: 10.1, jet: true, fusW: 1.35, lerx: [[0.95, 0.1, -3.0], [-0.95, 0.1, -3.0]] });
 }
 
 // ======================================================================= Habicht (Canard-Delta)
@@ -175,7 +199,9 @@ export function buildHabicht(team = 'blue') {
   k.decalFus(prof, -5.2, 0.0, 0.55, 0.27, textTex('11', '#1e2328', { w: 256, h: 128, size: 100 }));
   const wl = W[-1].point(1, 0.3, 'c'), wr = W[1].point(1, 0.3, 'c');
   k.navLights([wl.x, wl.y + 0.05, wl.z - 0.4], [wr.x, wr.y + 0.05, wr.z - 0.4], [0, 3.6, 6.2]);
-  return k.finish({ engine: [0, 0.1, 5.2], tail: [0, 0.5, 6.6], hitR: 6.4, length: 15.0, span: 9.9, jet: true });
+  jetDetails(k, { noseZ: -7.8, noseY: 0.1, vaneZ: -6.4, vaneW: 0.38, topY: 0.82, topZ: -1.5, botY: -0.95, botZ: 0.5, rearZ: 5.2, rearY: -0.55, finX: 0, finY: 3.1, finZ: 5.4, sideW: 0.7, sideZ: -0.5, irst: [0.25, 0.78, -5.75], probe: true });
+  k.airbrake(-0.9, 1.4, 0.72, 0.8, body);
+  return k.finish({ engine: [0, 0.1, 5.2], tail: [0, 0.5, 6.6], hitR: 6.4, length: 15.0, span: 9.9, jet: true, fusW: 0.95, lerx: [[1.4, -0.1, -1.5], [-1.4, -0.1, -1.5]] });
 }
 
 // ======================================================================= Adler (schwerer Zweistrahler)
@@ -253,5 +279,7 @@ export function buildAdler(team = 'blue') {
   k.decalWing('finL', 1, { s: 0.45, u: 0.4, sx: 0.5, sz: 0.8, upper: true, hint: new THREE.Vector3(-1, 0, 0), rotate: true }, tn);
   const wl = W[-1].point(1, 0.3, 'c'), wr = W[1].point(1, 0.3, 'c');
   k.navLights([wl.x, wl.y + 0.05, wl.z - 0.5], [wr.x, wr.y + 0.05, wr.z - 0.5]);
-  return k.finish({ engine: [0, 0.2, 6.0], tail: [0, 0.5, 8.0], hitR: 7.5, length: 17.5, span: 13.8, jet: true });
+  jetDetails(k, { noseZ: -8.6, noseY: 0.25, vaneZ: -7.2, vaneW: 0.45, topY: 0.95, topZ: -1.0, botY: -0.12, botZ: -3.5, rearZ: 6.6, rearY: 0.0, finX: 1.62, finY: 3.4, finZ: 6.8, sideW: 0.85, sideZ: -3.6, irst: [0.28, 1.0, -6.8] });
+  k.airbrake(-0.8, 2.3, 1.1, 0.72, body);
+  return k.finish({ engine: [0, 0.2, 6.0], tail: [0, 0.5, 8.0], hitR: 7.5, length: 17.5, span: 13.8, jet: true, fusW: 2.0, lerx: [[0.95, 0.35, -4.2], [-0.95, 0.35, -4.2]] });
 }

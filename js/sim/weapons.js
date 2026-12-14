@@ -5,6 +5,7 @@ import { TracerRenderer } from '../fx/billboards.js';
 import { PlaneKit } from '../models/kit.js';
 import { sharedMats } from '../models/builder.js';
 import { clamp, rand } from '../util.js';
+import { airDensity } from './flight.js';
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3();
 const _q = new THREE.Quaternion(), FWD = new THREE.Vector3(0, 0, -1);
@@ -17,6 +18,12 @@ function segPointDist2(ax, ay, az, bx, by, bz, px, py, pz) {
   t = t < 0 ? 0 : t > 1 ? 1 : t;
   const dx = ax + abx * t - px, dy = ay + aby * t - py, dz = az + abz * t - pz;
   return dx * dx + dy * dy + dz * dz;
+}
+
+// Flugzeit eines Geschosses mit quadratischem Luftwiderstand (v' = -k·v²): t = (e^{k·d} − 1)/(k·v0)
+export function ballisticTof(gun, dist, extraSpeed = 0) {
+  const k = gun.bc ?? 0.0005, v0 = gun.speed + extraSpeed;
+  return (Math.exp(k * dist) - 1) / (k * v0);
 }
 
 export class Weapons {
@@ -125,7 +132,8 @@ export class Weapons {
     for (const m of this.missiles) {
       if (!m.alive || !m.auth || m.target !== e.id || m.decoy) continue;
       const d = m.pos.distanceTo(e.pos);
-      const chance = m.spec.decoy * (d < 250 ? 0.4 : d > 3500 ? 0.8 : 1);
+      // Fackeln sind nur wirksam, solange Ziel und Fackel gemeinsam im Suchkopf liegen (nicht zu nah)
+      const chance = m.spec.decoy * (d < 200 ? 0.25 : d < 600 ? 0.7 : d > 4000 ? 0.75 : 1);
       if (Math.random() < chance) m.decoy = this.flares[this.flares.length - 1 - Math.floor(Math.random() * n)];
     }
   }
@@ -141,7 +149,9 @@ export class Weapons {
     for (let i = B.length - 1; i >= 0; i--) {
       const b = B[i];
       const ox = b.x, oy = b.y, oz = b.z;
-      b.vy -= 9.81 * dt * 0.6;
+      const sp0 = Math.hypot(b.vx, b.vy, b.vz);
+      const dragF = 1 / (1 + b.gun.bc * sp0 * dt);
+      b.vx *= dragF; b.vy = b.vy * dragF - 9.81 * dt; b.vz *= dragF;
       b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
       b.age += dt;
       let dead = b.age >= b.life;
@@ -152,7 +162,11 @@ export class Weapons {
           if (dx * dx + dy * dy + dz * dz > 90000) continue;
           const r = t.hitR;
           if (segPointDist2(ox, oy, oz, b.x, b.y, b.z, t.pos.x, t.pos.y, t.pos.z) < r * r) {
-            _a.set(b.x, b.y, b.z);
+            // Trefferpunkt = nächster Punkt der Flugbahn zum Ziel
+            _a.set(b.x - ox, b.y - oy, b.z - oz);
+            const l2 = _a.lengthSq();
+            const tt = l2 > 0 ? clamp(((t.pos.x - ox) * _a.x + (t.pos.y - oy) * _a.y + (t.pos.z - oz) * _a.z) / l2, 0, 1) : 0;
+            _a.set(ox + _a.x * tt, oy + _a.y * tt, oz + _a.z * tt);
             game.bulletHit(b.owner, t, b.dmg, _a, b.gun.name);
             dead = true;
             break;
@@ -170,68 +184,84 @@ export class Weapons {
       if (dead) { B[i] = B[B.length - 1]; B.pop(); this.pool.push(b); continue; }
       if (b.tracer) {
         const sp = Math.hypot(b.vx, b.vy, b.vz);
-        const len = Math.min(b.age * sp, b.gun.speed > 900 ? 26 : 18) / sp;
+        const len = Math.min(b.age * sp, sp * 0.024) / sp;
         const fade = b.age > b.life - 0.4 ? (b.life - b.age) / 0.4 : 1;
         const c = b.gun.color;
         tr.add(b.x - b.vx * len, b.y - b.vy * len, b.z - b.vz * len, b.x, b.y, b.z, c[0], c[1], c[2], fade, b.gun.width);
       }
     }
 
-    // Lenkflugkörper
+    // Lenkflugkörper: Proportionalnavigation (Vorbild LAG), Schub/Masse, Widerstand, Lastgrenze
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i];
       if (!m.alive) { this.missiles.splice(i, 1); continue; }
       const s = m.spec;
       m.age += dt;
+      const V = Math.max(m.vel.length(), 1);
+      _d.copy(m.vel).divideScalar(V); // Flugrichtung
+      // Ziel bestimmen (Täuschkörper oder Flugzeug)
       let tgtPos = null, tgtVel = null;
       if (m.decoy && m.decoy.life > 0) { tgtPos = m.decoy.pos; tgtVel = m.decoy.vel; }
-      else {
+      else if (!m.lost) {
         const t = game.entities.get(m.target);
-        if (t && !t.dying && t.alive) { tgtPos = t.pos; tgtVel = t.vel; }
+        if (t && t.alive && !t.dying) { tgtPos = t.pos; tgtVel = t.vel; }
       }
-      const sp = m.vel.length();
-      // Antrieb
-      let nsp = sp;
-      if (m.age < s.burn) nsp = Math.min(s.speed, sp + s.accel * dt);
-      else nsp = sp - 28 * dt;
-      _a.copy(m.vel).divideScalar(Math.max(sp, 1));
-      if (tgtPos && m.age > 0.25) {
-        _b.copy(tgtPos).sub(m.pos);
-        const dist = _b.length();
-        const closing = Math.max(150, nsp - _c.copy(tgtVel).dot(_b) / Math.max(dist, 1));
-        const tgo = clamp(dist / closing, 0, 6);
-        _b.addScaledVector(tgtVel, tgo).normalize();
-        const ang = Math.acos(clamp(_a.dot(_b), -1, 1));
-        // Suchkopf-Sichtfeld: Ziel verloren?
-        if (ang > 1.3 && m.age > 1) m.lost = true;
+      _c.set(0, 0, 0); // Querbeschleunigung
+      let dist = Infinity;
+      if (tgtPos && m.age > 0.3) {
+        _a.copy(tgtPos).sub(m.pos);              // Sichtlinie r
+        dist = _a.length();
+        const los = _b.copy(tgtVel).sub(m.vel);  // Relativgeschwindigkeit
+        const Vc = -_a.dot(los) / Math.max(dist, 1);
+        // Kardanwinkel des Suchkopfs
+        if (Math.acos(clamp(_d.dot(_a.clone().divideScalar(dist)), -1, 1)) > s.gimbal * Math.PI / 180) m.lost = true;
         if (!m.lost) {
-          const maxT = s.turn * dt * (m.age < s.burn ? 1 : 0.7);
-          const k = ang > 1e-5 ? Math.min(1, maxT / ang) : 1;
-          _a.lerp(_b, k).normalize();
+          const omega = _a.clone().cross(los).divideScalar(Math.max(dist * dist, 1)); // Drehrate der Sichtlinie
+          const N = s.N * Math.max(0.45, 1 - m.age / s.life);
+          _c.copy(omega).cross(_a.clone().divideScalar(dist)).multiplyScalar(N * Math.max(Vc, 60));
+          _c.y += 9.81; // Schwerkraft-Kompensation
         }
-        if (m.auth && dist < s.fuse) {
-          const t = m.decoy ? null : game.entities.get(m.target);
-          this.explodeMissile(m, null, t ? { id: t.id, dist } : null);
-          continue;
+        // Abstand wächst seit > 1,5 s → verfehlt
+        if (m.age > 1.5) {
+          if (dist > (m.lastDist ?? Infinity)) m.opening = (m.opening ?? 0) + dt; else m.opening = 0;
+          if (m.opening > 1.5) m.lost = true;
         }
+        m.lastDist = dist;
       }
-      if (m.auth && !m.decoy) {
-        // Annäherungszünder gegen beliebige Gegner
-        for (const t of ents) {
-          if (t.team === m.team && !game.ffa) continue;
-          if (t.id === m.owner || t.dying) continue;
-          if (t.pos.distanceToSquared(m.pos) < (s.fuse * 0.6) ** 2) { this.explodeMissile(m, null, { id: t.id, dist: t.pos.distanceTo(m.pos) }); break; }
-        }
-        if (!m.alive) continue;
-      }
-      m.vel.copy(_a).multiplyScalar(nsp);
-      m.vel.y -= (m.age > s.burn ? 9.81 : 2) * dt;
+      // nur senkrecht zur Flugrichtung, auf nMax begrenzt
+      _c.addScaledVector(_d, -_c.dot(_d));
+      const aLat = _c.length(), aMaxL = s.nMax * 9.81 * clamp(V / 400, 0.3, 1);
+      if (aLat > aMaxL) _c.multiplyScalar(aMaxL / aLat);
+      const rho = airDensity(m.pos.y);
+      const area = Math.PI * (s.diam / 2) ** 2;
+      const mass = s.mass * (m.age < s.burn ? 1 - 0.25 * (m.age / s.burn) : 0.75);
+      const ind = 1 + 1.2 * (Math.min(aLat, aMaxL) / (s.nMax * 9.81)) ** 2;
+      const drag = 0.5 * rho * V * V * s.cD * area * ind;
+      const thrust = m.age < s.burn ? s.thrust : 0;
+      m.vel.addScaledVector(_c, dt).addScaledVector(_d, ((thrust - drag) / mass) * dt);
+      m.vel.y -= 9.81 * dt;
       m.pos.addScaledVector(m.vel, dt);
       m.mesh.position.copy(m.pos);
       m.mesh.quaternion.setFromUnitVectors(FWD, _d.copy(m.vel).normalize());
-      if (game.fx.near(m.pos, 6000)) game.fx.missileTrail(_c.copy(m.pos).addScaledVector(_d, s.speed > 850 ? 1.9 : 1.5), m.vel, m.age < s.burn);
+      if (game.fx.near(m.pos, 6000)) game.fx.missileTrail(_b.copy(m.pos).addScaledVector(_d, s.diam > 0.15 ? 1.9 : 1.5), m.vel, m.age < s.burn);
+      // Zünder
+      if (m.auth && m.age > 0.5) {
+        let hitId = null, hd = Infinity;
+        if (!m.decoy && tgtPos && dist < s.fuse) { hitId = m.target; hd = dist; }
+        else if (!m.decoy) {
+          for (const t of ents) {
+            if ((t.team === m.team && !game.ffa) || t.id === m.owner || t.dying) continue;
+            const d2 = t.pos.distanceToSquared(m.pos);
+            if (d2 < (s.fuse * 0.7) ** 2) { hitId = t.id; hd = Math.sqrt(d2); break; }
+          }
+        }
+        if (hitId) { this.explodeMissile(m, null, { id: hitId, dist: hd }); continue; }
+        if (m.decoy && m.decoy.life > 0 && m.pos.distanceTo(m.decoy.pos) < 8) { this.explodeMissile(m, null, null); continue; }
+      }
       const g = world.ground(m.pos.x, m.pos.z);
-      if (m.pos.y < g || m.age > s.life || nsp < 120) {
+      const vNow = m.vel.length();
+      const dead = m.pos.y < g || m.age > s.life || (m.age > s.burn && vNow < s.vMin) || (m.lost && m.age > s.burn + 1.5);
+      if (dead) {
         if (m.auth) this.explodeMissile(m, null, null);
         else if (m.age > s.life + 2) { m.alive = false; world.scene.remove(m.mesh); }
       }

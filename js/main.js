@@ -519,11 +519,14 @@ class App {
       pitch = kp || -this.stick.y; roll = kr || this.stick.x; yaw = ky;
       g.aimDir = null;
     }
+    // Ohnmacht durch G-Belastung: der Pilot lässt den Knüppel los
+    if (me.bo > 1) { pitch = Math.min(pitch, 0.1) * 0.3; roll *= 0.3; }
     const sm = Math.min(1, dt * 14);
     me.ctl.pitch += (clamp(pitch, -1, 1) - me.ctl.pitch) * sm;
     me.ctl.roll += (clamp(roll, -1, 1) - me.ctl.roll) * sm;
     me.ctl.yaw += (clamp(yaw, -1, 1) - me.ctl.yaw) * sm;
-    me.firing = k.has('Space') || this.mouse.left;
+    me.firing = (k.has('Space') || this.mouse.left) && me.bo < 1;
+    me.airbrake = k.has('KeyB') || (me.ctl.throttle < 0.02 && me.era === 'jet');
   }
 
   // ------------------------------------------------------------------ Kamera

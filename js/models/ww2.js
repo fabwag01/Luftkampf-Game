@@ -14,6 +14,8 @@ function soot(base, p, z0, z1, y0) {
   return C(base).lerp(C(0x2a2622), clamp(f, 0, 0.75));
 }
 
+const sd1 = (x) => x;
+
 function finDecals(k, s, u, sx, sz, tex, text = false) {
   k.decalWing('fin', 1, { s, u, sx, sz, upper: true, hint: new THREE.Vector3(-1, 0, 0), rotate: true }, tex);
   k.decalWing('fin', 1, { s, u, sx, sz, upper: false, hint: new THREE.Vector3(1, 0, 0), rotate: true, flipX: text }, tex);
@@ -153,8 +155,20 @@ export function buildSpitfire() {
   }
   finDecals(k, 0.3, 0.22, 0.6, 0.5, finFlashRAF());
   navLightsFromWing(k);
+  // Details: Flügelwurzel-Verkleidung, Rückspiegel, Staurohr, Kanonen-Beulen, IFF-Draht
+  k.rootFillet(prof, -1.35, 1.15, -0.36, (p, n) => (n.y < 0 || p.y < -0.05 ? MSG : camo(p.z, p.y * 1.4)), 0.12);
+  k.add(box(0.16, 0.035, 0.06, 0, 0.9, -0.28), k.mats.dark);
+  k.rod([0, 0.86, -0.22], [0, 0.9, -0.28], 0.01, 0x222222);
+  { const p = W[-1].point(0.72, 0.02, 'c'); k.rod([p.x, p.y - 0.05, p.z], [p.x, p.y - 0.05, p.z - 0.55], 0.012, 0x777777); }
+  for (const sd of [1, -1]) {
+    const q = W[sd].point((2.05 - 0.4) / 5.22, 0.22, true);
+    const b = new THREE.SphereGeometry(1, 12, 8); b.scale(0.08, 0.04, 0.22); b.translate(q.x, q.y + 0.01, q.z);
+    k.painted(b, () => (camo(q.x, q.z)));
+  }
+  k.add(tube([[0, -0.3, 2.6], [sd1(1.3), 0.18, 4.95]], 0.003, 4), k.mats.dark);
+  k.add(tube([[0, -0.3, 2.6], [sd1(-1.3), 0.18, 4.95]], 0.003, 4), k.mats.dark);
 
-  return k.finish({ engine: [0, 0.1, -2.4], tail: [0, 0.3, 5.0], hitR: 5.2, length: 9.5, span: 11.2 });
+  return k.finish({ engine: [0, 0.1, -2.4], tail: [0, 0.3, 5.0], hitR: 5.2, length: 9.5, span: 11.2, fusW: 0.6 });
 }
 
 // ======================================================================= Messerschmitt Bf 109 G-6
@@ -288,7 +302,17 @@ export function buildBf109() {
   }
   finDecals(k, 0.2, 0.18, 0.12, 0.5, textTex('15382', '#111', { w: 512, h: 128, size: 96 }), true);
   navLightsFromWing(k);
-  return k.finish({ engine: [0, 0.1, -2.3], tail: [0, 0.3, 4.4], hitR: 4.9, length: 9.0, span: 9.9 });
+  k.rootFillet(prof, -1.15, 0.95, -0.44, (p, n) => (n.y < 0 || p.y < -0.15 ? C76 : mottle(p)), 0.1);
+  // Spornrad, Staurohr, Vorflügel-Fugen
+  const tw = new THREE.TorusGeometry(0.11, 0.045, 8, 14); tw.rotateY(Math.PI / 2); tw.translate(0, -0.32, 4.25);
+  k.add(tw, k.mats.black);
+  k.rod([0, -0.05, 4.1], [0, -0.28, 4.25], 0.025, 0x4a5056);
+  { const p = W[-1].point(0.85, 0.02, 'c'); k.rod([p.x, p.y - 0.04, p.z], [p.x, p.y - 0.04, p.z - 0.45], 0.012, 0x777777); }
+  for (const sd of [1, -1]) {
+    const a = W[sd].point(0.45, 0.16, true), b = W[sd].point(0.88, 0.16, true);
+    k.add(tube([[a.x, a.y + 0.004, a.z], [b.x, b.y + 0.004, b.z]], 0.006, 4), k.mats.black);
+  }
+  return k.finish({ engine: [0, 0.1, -2.3], tail: [0, 0.3, 4.4], hitR: 4.9, length: 9.0, span: 9.9, fusW: 0.58 });
 }
 
 // ======================================================================= P-51D Mustang
@@ -390,7 +414,15 @@ export function buildP51() {
   k.decalWing('wing', 1, { s: 0.72, u: 0.45, sx: 1.5, sz: 0.75, upper: false }, starAndBar());
   finDecals(k, 0.45, 0.25, 0.14, 0.62, textTex('414237', '#141414', { w: 512, h: 128, size: 96 }), true);
   navLightsFromWing(k);
-  return k.finish({ engine: [0, 0.1, -2.5], tail: [0, 0.3, 5.0], hitR: 5.3, length: 9.8, span: 11.3 });
+  k.rootFillet(prof, -1.3, 1.4, -0.5, (p, n) => (n.y < 0 && p.z > 2.15 ? stripes(p.z, 2.15) : NM), 0.12);
+  // Landescheinwerfer, Staurohr, Antenne, Hülsenauswurf-Schlitze
+  { const p = W[-1].point(0.22, 0.01, 'c'); const l = new THREE.SphereGeometry(0.09, 12, 8); l.scale(1, 0.6, 0.4); l.translate(p.x, p.y - 0.04, p.z + 0.02); k.add(l, k.mats.glass); }
+  { const p = W[1].point(0.95, 0.03, 'c'); k.rod([p.x, p.y - 0.02, p.z], [p.x, p.y - 0.02, p.z - 0.5], 0.012, 0x888888); }
+  for (const sd of [1, -1]) for (const x of [2.35, 2.58, 2.81]) {
+    const p = W[sd].point((x - 0.42) / 5.22, 0.35, false);
+    k.add(box(0.05, 0.01, 0.16, p.x, p.y - 0.004, p.z), k.mats.black);
+  }
+  return k.finish({ engine: [0, 0.1, -2.5], tail: [0, 0.3, 5.0], hitR: 5.3, length: 9.8, span: 11.3, fusW: 0.6 });
 }
 
 // ======================================================================= A6M2 Zero
@@ -496,5 +528,10 @@ export function buildZero() {
   }
   finDecals(k, 0.42, 0.42, 0.3, 0.85, textTex('AI-102', '#b02020', { w: 512, h: 160, size: 110 }), true);
   navLightsFromWing(k);
-  return k.finish({ engine: [0, 0.0, -2.8], tail: [0, 0.3, 4.6], hitR: 5.0, length: 9.1, span: 12.0 });
+  k.rootFillet(prof, -1.25, 1.35, -0.48, () => AME, 0.13);
+  // Funkmast mit Antennendraht, Staurohr, Zylinderköpfe hinter der Haube
+  k.add(box(0.025, 0.5, 0.07, 0, 0.95, 2.25), k.mats.dark);
+  k.add(tube([[0, 1.18, 2.27], [0, 1.25, 3.6], [0, 1.42, 4.6]], 0.004, 4), k.mats.dark);
+  { const p = W[-1].point(0.8, 0.02, 'c'); k.rod([p.x, p.y - 0.03, p.z], [p.x, p.y - 0.03, p.z - 0.7], 0.012, 0x777777); }
+  return k.finish({ engine: [0, 0.0, -2.8], tail: [0, 0.3, 4.6], hitR: 5.0, length: 9.1, span: 12.0, fusW: 0.62 });
 }

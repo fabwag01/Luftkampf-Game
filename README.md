@@ -29,12 +29,32 @@
 - **Mitsubishi A6M2 Zero**: Sternmotor mit sichtbaren Zylindern, Abwurftank, 2× 20 mm + 2× 7,7 mm
 - **JF-3 Falke**, **JD-7 Habicht**, **JS-9 Adler**: drei eigene, fiktive Jet-Entwürfe (Einstrahler, Canard-Delta, schwerer Zweistrahler) mit sichtbaren Raketen an den Aufhängungen
 
-Die Modelle haben bewegliche Querruder, Höhen- und Seitenruder bzw. Canards, drehende Propeller mit Bewegungsunschärfe, Nachbrennerflammen, Cockpit mit Pilot, Blechstöße, Hoheitsabzeichen und Kennungen.
+Die Modelle haben bewegliche Querruder, Höhen- und Seitenruder bzw. Canards, drehende Propeller mit Bewegungsunschärfe, Cockpit mit Pilot, Hoheitsabzeichen und Kennungen. Dazu kommen Details wie Flügel-Rumpf-Übergänge, Staurohre, Antennen und Spornräder, Blechstöße und Nietreihen per Shader sowie bei Jets Anstellwinkelgeber, Formationsleuchten und Täuschkörper-Werfer.
+
+**Animationen:** Schubdüsen mit verstellbaren Klappen und Glühen je nach Leistung, Nachbrennerflammen, ausfahrende Luftbremsen, Flaperons bei hohem Anstellwinkel, Pilotenkopf, der dem Gegner nachschaut, Auspuffflammen, Kondensstreifen an Flügelspitzen und LERX bei hoher Last, Kondensstreifen in großer Höhe. Bei Treffern reißen Flügel oder Leitwerk ab und trudeln als eigene Teile zu Boden.
 
 ### Drei Karten
-- **Kanalküste**: Kreidefelsen, Felder mit Hecken, Dörfer, Leuchttürme, Radarmasten, Frachtkonvois
-- **Pazifik-Atolle**: Lagunen, rauchender Vulkan, Dschungelinseln mit Feldflugplatz, Flugzeugträger-Verband
-- **Alpenpass**: Täler zwischen Dreitausendern, Bergsee, Dörfer mit Zwiebeltürmen, Burg
+- **Kanalküste**: Kreidefelsen, Felder mit Furchen, Hecken und Feldwegen, Wälder, Dörfer mit Fachwerk- und Ziegelhäusern, Leuchttürme, Radarmasten, Frachtkonvois
+- **Pazifik-Atolle**: türkise Lagunen mit Riffen, Sandstrände, rauchender Vulkan, Dschungelinseln mit Feldflugplatz, Flugzeugträger-Verband
+- **Alpenpass**: Täler zwischen Dreitausendern, Bergsee, Bergwälder, Schneefelder, Dörfer mit Zwiebeltürmen, Burg
+
+**Grafik:** Das Gelände nutzt kleine, kachelbare 256-px-Texturen (Gras, Fels, Sand, Schnee), die beim Start im Browser erzeugt und je nach Hangneigung und Höhe gemischt werden. Fels wird dreiachsig projiziert, damit steile Wände nicht verzerrt aussehen. Wolken werfen Schatten an genau der Stelle, wo sie am Himmel stehen. Das Wasser färbt sich nach der Tiefe (Lagune, Riff, offene See), hat Uferschaum und Brandung und gegeneinander laufende Wellen. Bäume und Häuser sind instanziert, damit auch große Mengen flüssig laufen. Die Grafikstufe (Niedrig/Mittel/Hoch) regelt Detailtexturen, Schatten, Baumanzahl und Auflösung.
+
+### Flugphysik
+Die Flugphysik orientiert sich an offenen Flugsimulationen wie JSBSim und an Kampfflugspielen mit offenem Quellcode. Sie rechnet mit echten Kenngrößen: Masse, Flügelfläche, Streckung, Nullwiderstand, maximalem Auftriebsbeiwert, Motorleistung oder Schub.
+
+- **Auftrieb und Widerstand:** Auftrieb hängt vom Anstellwinkel ab, inklusive Strömungsabriss. Der Widerstand setzt sich aus Nullwiderstand, induziertem Widerstand und Kompressibilität nahe Mach 1 zusammen.
+- **Antrieb:** Die Luftdichte folgt der Normatmosphäre. Propellermotoren haben eine Volldruckhöhe, Jets Nachbrenner und Triebwerks-Trägheit.
+- **Fluglage:** Das Flugzeug folgt dem Anstellwinkel mit realistischer Nickdynamik. Die Rollrate sinkt bei hoher Fahrt (schwere Ruder). Weitere Effekte: Abkippen über einen Flügel, P-Faktor und Motordrehmoment.
+- **Jets:** Ein Fly-by-Wire-Begrenzer hält Anstellwinkel und G-Last in Grenzen. Bei WW2-Jägern begrenzt die Ruderkraft die Last.
+- **Waffen:** Geschosse haben Luftwiderstand und Fallkurve, der Vorhaltepunkt berücksichtigt beides.
+- **Lenkflugkörper:** Sie nutzen echte Proportionalnavigation, Brennzeit, Massenverlust, Suchkopf-Schielwinkel, Annäherungszünder und Energieverlust im Kurvenflug.
+
+### Schadensmodell und G-Kräfte
+- **Treffer nach Baugruppe:** Motor, linker oder rechter Flügel, Leitwerk oder Rumpf.
+- **Folgen von Schäden:** Ein Motorschaden kostet Leistung und erzeugt Rauch. Flügelschäden machen das Flugzeug asymmetrisch und lassen Treibstoff austreten. Bei schweren Treffern reißen Teile ab.
+- **Schadensanzeige:** Bei WW2-Jägern zeigt eine kleine Draufsicht im Instrumentenbrett den Zustand jeder Baugruppe.
+- **G-Kräfte:** Anhaltend hohe G-Last führt zu Tunnelblick bis zur Bewusstlosigkeit (G-LOC), starke negative Last zu Redout. WW2-Piloten vertragen dabei weniger als Jet-Piloten mit Anti-G-Anzug.
 
 ### Mission „Luftüberlegenheit“
 Team Blau gegen Team Rot. Gewonnen hat, wer zuerst das Punkteziel erreicht oder bei Ablauf der Zeit vorne liegt. Bots füllen beide Teams auf und haben drei Stärkestufen (Rekrut, Veteran, Fliegerass). Sie fliegen Vorhalt-Angriffe, weichen aus, setzen Raketen und Täuschkörper ein und vermeiden Gelände und Kollisionen.
@@ -54,6 +74,7 @@ Team Blau gegen Team Rot. Gewonnen hat, wer zuerst das Punkteziel erreicht oder 
 | **Rechte Maustaste / V** | Rakete abfeuern (Jets) |
 | **1 / 2 / 3**, Mausrad | Kanone / IR-Rakete / Radar-Rakete |
 | **X** | Täuschkörper |
+| **B** | Luftbremse (Jets fahren sie bei Leerlauf automatisch aus) |
 | **C** | Kamera: Verfolger, Cockpit, weit |
 | **Tab** | Punktestand |
 | **M** | Ton an/aus |
@@ -91,7 +112,7 @@ python3 -m http.server 8000
 # dann http://localhost:8000 öffnen
 ```
 
-Zum Ansehen einzelner Modelle: `dev/models.html?t=spitfire` (auch `bf109`, `p51`, `zero`, `falke`, `habicht`, `adler`; Ansicht mit `&v=q|s|t|f|c`).
+Zum Ansehen einzelner Modelle: `dev/models.html?t=spitfire` (auch `bf109`, `p51`, `zero`, `falke`, `habicht`, `adler`; Ansicht mit `&v=q|s|t|b|f|c`, Luftbremse mit `&ab=1`, Schub mit `&thr=0.5`). Karten ohne Spiel ansehen: `dev/world.html?m=kanal&x=0&z=0&alt=400` (auch `pazifik`, `alpen`).
 
 ---
 
@@ -104,8 +125,8 @@ js/main.js            App: Menü, 3D-Vorschau, Eingabe, Kamera, Spielschleife
 js/game.js            Spielzustand, Mission, Treffer, Respawn, Netzwerk-Sync
 js/config.js          Flugzeug-, Waffen- und Raketenwerte, KI-Stufen
 js/models/            Prozeduraler Modellbaukasten + 7 Flugzeuge
-js/world/             Kartendefinitionen + Weltaufbau (Terrain, Wasser, Himmel, Objekte)
-js/sim/               Flugphysik, Waffen/Raketen, Bot-KI
+js/world/             Kartendefinitionen, Weltaufbau (Terrain, Wasser, Himmel, Objekte), Texturgenerator
+js/sim/               Flugphysik (flight.js), Waffen/Raketen, Bot-KI
 js/fx/                Partikel, Wolken, Leuchtspuren, Explosionen
 js/ui/hud.js          WW2-HUD und Jet-HUD
 js/net/net.js         PeerJS-Anbindung

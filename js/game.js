@@ -4,7 +4,7 @@ import { World } from './world/world.js';
 import { Effects } from './fx/effects.js';
 import { Weapons } from './sim/weapons.js';
 import { BotBrain } from './sim/bots.js';
-import { stepFlight, prepStats } from './sim/flight.js';
+import { stepFlight, prepStats, initFlight } from './sim/flight.js';
 import { AircraftModel } from './models/index.js';
 import { AIRCRAFT, ERA_PLANES, ERA_INFO, GUNS, MISSILES, BOT_NAMES } from './config.js';
 import { clamp, rand, DEG } from './util.js';
@@ -13,6 +13,10 @@ const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quatern
 const TEAM_COL = { blue: '#5aa9ff', red: '#ff5a4f' };
 const r1 = (x) => Math.round(x * 10) / 10;
 const r3 = (x) => Math.round(x * 1000) / 1000;
+// Anteil der Gesamt-Trefferpunkte, den eine Baugruppe aushält
+const ZONE_F = { engine: 0.55, wingL: 0.5, wingR: 0.5, tail: 0.45 };
+const packComp = (c) => Math.round(c.engine * 9) * 1000 + Math.round(c.wingL * 9) * 100 + Math.round(c.wingR * 9) * 10 + Math.round(c.tail * 9);
+const unpackComp = (n, c) => { c.engine = Math.floor(n / 1000) / 9; c.wingL = (Math.floor(n / 100) % 10) / 9; c.wingR = (Math.floor(n / 10) % 10) / 9; c.tail = (n % 10) / 9; };
 
 export class Entity {
   constructor(game, o) {
@@ -25,12 +29,14 @@ export class Entity {
     this.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0.85 };
     this.alive = false; this.dying = false; this.respawnT = 0;
     this.net = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), t: 0, has: false };
+    this.comp = { engine: 1, wingL: 1, wingR: 1, tail: 1 };
+    this.bo = 0; this.ro = 0; // Blackout / Redout
     this.smokeT = 0;
     this.setType(o.type);
   }
 
-  setType(type) {
-    if (this.type === type && this.model) return;
+  setType(type, force = false) {
+    if (this.type === type && this.model && !force) return;
     this.type = type;
     this.stats = prepStats({ ...AIRCRAFT[type] });
     this.maxHp = this.stats.hp;
@@ -64,6 +70,9 @@ export class Entity {
   }
 
   spawnAt(sp) {
+    if (this.model?.broken) this.setType(this.type, true);
+    this.comp = { engine: 1, wingL: 1, wingR: 1, tail: 1 };
+    this.bo = 0; this.ro = 0; this.airbrake = false;
     this.pos.set(sp.x, sp.y, sp.z);
     this.quat.setFromUnitVectors(new THREE.Vector3(0, 0, -1), new THREE.Vector3(sp.dx, 0, sp.dz).normalize());
     this.vel.set(sp.dx, 0, sp.dz).normalize().multiplyScalar(sp.speed);
@@ -75,6 +84,7 @@ export class Entity {
     this.model.root.visible = true;
     this.model.root.position.copy(this.pos); this.model.root.quaternion.copy(this.quat);
     this.net.pos.copy(this.pos); this.net.vel.copy(this.vel); this.net.quat.copy(this.quat); this.net.has = false;
+    initFlight(this);
   }
 
   get auth() { return this.isLocal || (this.isBot && this.game.isHost); }
@@ -200,39 +210,59 @@ export class Game {
   }
 
   // ------------------------------------------------------------ Kampf
+  // Trefferzone aus der Lage des Treffpunkts im Flugzeug-Koordinatensystem
+  hitZone(t, p) {
+    _v.copy(p).sub(t.pos).applyQuaternion(_q.copy(t.quat).invert());
+    const inf = t.model.info;
+    const fw = inf.fusW ?? (inf.jet ? 1.2 : 0.6);
+    const tailZ = inf.tail[2];
+    if (_v.z > tailZ - 1.3 && Math.abs(_v.x) < inf.span * 0.32) return 'tail';
+    if (Math.abs(_v.x) > fw) return _v.x > 0 ? 'wingR' : 'wingL';
+    if (inf.jet ? _v.z > inf.engine[2] - 3 : _v.z < inf.engine[2] + 1.2) return 'engine';
+    return 'body';
+  }
+
   bulletHit(attackerId, target, dmg, pos, weapon) {
     this.fx.hit(pos, target.vel);
     const a = this.entities.get(attackerId);
     if (a === this.me) { this.hud.hitFlash = 0.25; this.audio.hitConfirm(); }
-    this.dealDamage(attackerId, target.id, dmg, weapon);
+    this.dealDamage(attackerId, target.id, dmg, weapon, this.hitZone(target, pos));
   }
 
-  dealDamage(attackerId, targetId, dmg, weapon) {
-    if (this.isHost) this.applyDamage(attackerId, targetId, dmg, weapon);
-    else this.net.send({ t: 'hit', a: attackerId, v: targetId, d: Math.round(dmg * 10) / 10, w: weapon });
+  dealDamage(attackerId, targetId, dmg, weapon, zone = 'body') {
+    if (this.isHost) this.applyDamage(attackerId, targetId, dmg, weapon, zone);
+    else this.net.send({ t: 'hit', a: attackerId, v: targetId, d: Math.round(dmg * 10) / 10, w: weapon, z: zone });
   }
 
-  applyDamage(attackerId, targetId, dmg, weapon) {
+  applyDamage(attackerId, targetId, dmg, weapon, zone = 'body') {
     const t = this.entities.get(targetId);
     if (!t || !t.alive || t.dying) return;
     t.hp -= dmg;
+    if (ZONE_F[zone]) t.comp[zone] = Math.max(0, t.comp[zone] - dmg / (t.maxHp * ZONE_F[zone]));
     t.lastAttacker = attackerId; t.lastAttackT = this.time;
     if (t === this.me) this.onMeHurt();
-    if (t.hp <= 0) this.kill(t.id, attackerId, weapon);
+    const brk = t.comp.wingL <= 0 ? 'wL' : t.comp.wingR <= 0 ? 'wR' : t.comp.tail <= 0 ? 't' : null;
+    if (t.hp <= 0 || brk) this.kill(t.id, attackerId, weapon, brk);
   }
 
-  kill(victimId, killerId, weapon) {
+  kill(victimId, killerId, weapon, brk = null) {
     // nur Host
     const v = this.entities.get(victimId);
     if (!v || v.dying || !v.alive) return;
-    this.applyKill(victimId, killerId, weapon);
-    this.broadcast({ t: 'kill', v: victimId, k: killerId, w: weapon });
+    if (!brk && weapon !== 'Absturz' && weapon !== 'Kollision' && Math.random() < 0.35) brk = Math.random() < 0.5 ? 'wL' : 'wR';
+    this.applyKill(victimId, killerId, weapon, brk);
+    this.broadcast({ t: 'kill', v: victimId, k: killerId, w: weapon, b: brk });
     if (!this.ended && (this.score.blue >= this.settings.scoreLimit || this.score.red >= this.settings.scoreLimit)) this.endMatch();
   }
 
-  applyKill(victimId, killerId, weapon) {
+  applyKill(victimId, killerId, weapon, brk = null) {
     const v = this.entities.get(victimId);
     if (!v) return;
+    // Bruchstücke / Trudeln
+    if (brk === 'wL') v.comp.wingL = 0; else if (brk === 'wR') v.comp.wingR = 0; else if (brk === 't') v.comp.tail = 0;
+    else { v.comp.engine = 0; if (Math.random() < 0.5) v.comp.wingL *= 0.45; else v.comp.wingR *= 0.45; }
+    if (brk && v.alive && this.fx.near(v.pos, 4000)) v.model.breakOff(brk, this.world.scene, this.fx, v.vel);
+    else if (brk && v.alive) v.model.breakOff(brk, null, null, v.vel);
     const k = killerId ? this.entities.get(killerId) : null;
     v.deaths++;
     if (k && k !== v) {
@@ -258,7 +288,7 @@ export class Game {
     if (!e.alive) return;
     const killer = e.lastAttacker && this.time - (e.lastAttackT ?? -99) < 15 ? e.lastAttacker : null;
     if (!e.dying) {
-      if (this.isHost) this.kill(e.id, killer, killer ? reason : reason);
+      if (this.isHost) this.kill(e.id, killer, reason);
       else { this.net.send({ t: 'crash', v: e.id, w: reason }); e.dying = true; e.dyingT = 0; }
     }
     this.wreck(e);
@@ -285,7 +315,7 @@ export class Game {
         this.fx.hit(m.pos, t.vel);
         if (m.owner === this.me?.id) { this.hud.hitFlash = 0.4; this.audio.hitConfirm(); }
       }
-      this.dealDamage(m.owner, hit.id, m.spec.dmg * f, m.spec.short === 'IR' ? 'IR-Rakete' : 'Radar-Rakete');
+      this.dealDamage(m.owner, hit.id, m.spec.dmg * f, m.spec.short === 'IR' ? 'IR-Rakete' : 'Radar-Rakete', t ? this.hitZone(t, m.pos) : 'body');
     }
     this.emit({ t: 'mx', id: m.id, p: m.pos.toArray().map(r1) });
   }
@@ -393,24 +423,14 @@ export class Game {
       else this.updateRemote(e, dt);
       e.model.root.position.copy(e.pos);
       e.model.root.quaternion.copy(e.quat);
-      e.model.animate(e.ctl, dt, e.dying ? 0.2 : e.ctl.throttle);
-      // Schadensrauch / Kondensstreifen
-      const lvl = e.dying ? 1 : 1 - e.hp / e.maxHp;
-      if (lvl > 0.45 && this.fx.near(e.pos, 7000)) {
-        e.smokeT -= dt;
-        if (e.smokeT <= 0) {
-          e.smokeT = 0.03;
-          _v.fromArray(e.model.info.engine).applyQuaternion(e.quat).add(e.pos);
-          this.fx.damageSmoke(_v, e.vel, lvl);
-        }
-      }
-      if (e.gload > 5.5 && e.speed > 110 && this.fx.near(e.pos, 1500) && Math.random() < 0.7) {
-        const span = e.model.info.span * 0.48;
-        for (const s of [-1, 1]) { _v.set(s * span, 0, 0.5).applyQuaternion(e.quat).add(e.pos); this.fx.wingVapor(_v, e.vel); }
-      }
-      if (e.era === 'jet' && e.pos.y > 7500 && this.fx.near(e.pos, 9000) && Math.random() < 0.8) {
-        for (const n of e.model.info.nozzles) { _v.fromArray(n).applyQuaternion(e.quat).add(e.pos); this.fx.smoke.spawn({ x: _v.x, y: _v.y, z: _v.z, life: 6, s0: 2, s1: 9, c0: [1, 1, 1, 0.45], c1: [1, 1, 1, 0], drag: 0.2 }); }
-      }
+      // Kopf des Piloten schaut zum Gegner / in die Kurve
+      let look = null;
+      const tgt = e.isBot ? e.brain?.target : e === this.me ? (this.lock?.target ?? null) : null;
+      if (tgt && tgt.alive) look = _w.copy(tgt.pos).sub(e.pos).applyQuaternion(_q.copy(e.quat).invert());
+      else if (e === this.me && this.aimDir) look = _w.copy(this.aimDir).applyQuaternion(_q.copy(e.quat).invert());
+      e.model.animate(e.ctl, dt, e.dying ? 0.2 : (e.spool ?? e.ctl.throttle), { airbrake: e.airbrake, look, aoa: e.aoa ?? 0, dying: e.dying });
+      const near = this.fx.near(e.pos, 7000);
+      if (near) this.trailFx(e, dt);
     }
 
     this.weapons.update(dt);
@@ -431,13 +451,50 @@ export class Game {
     }
   }
 
+  // Rauch, Feuer, Treibstofffahnen, Auspuffflammen, Wirbel
+  trailFx(e, dt) {
+    const fx = this.fx, inf = e.model.info, c = e.comp;
+    e.smokeT -= dt;
+    if (e.smokeT > 0) return;
+    e.smokeT = 0.03;
+    const hpLvl = 1 - e.hp / e.maxHp;
+    const engLvl = e.dying ? 1 : Math.max(1 - c.engine, hpLvl * 0.75);
+    if (engLvl > 0.3) {
+      _v.fromArray(inf.engine).applyQuaternion(e.quat).add(e.pos);
+      fx.damageSmoke(_v, e.vel, engLvl);
+    }
+    for (const [side, val] of [[-1, c.wingL], [1, c.wingR]]) {
+      if (val < 0.7) {
+        _v.set(side * inf.span * 0.28, 0, 0.3).applyQuaternion(e.quat).add(e.pos);
+        if (val < 0.01) fx.damageSmoke(_v, e.vel, 0.9); else fx.leak(_v, e.vel, 1 - val);
+      }
+    }
+    if (!fx.near(e.pos, 650) || e.dying) return;
+    if (inf.exhausts?.length && (e.spool ?? 0) > 0.2) {
+      const ex = inf.exhausts[Math.floor(Math.random() * inf.exhausts.length)];
+      _v.fromArray(ex).applyQuaternion(e.quat).add(e.pos);
+      _w.set(Math.sign(ex[0]) * 6, -1, 8).applyQuaternion(e.quat).add(e.vel);
+      fx.exhaust(_v, _w, e.spool);
+    }
+    if (inf.lerx && (e.aoa ?? 0) > 0.2 && e.speed > 110) {
+      for (const lx of inf.lerx) { _v.fromArray(lx).applyQuaternion(e.quat).add(e.pos); fx.wingVapor(_v, e.vel, 1.6); }
+    }
+    if (e.gload > 5.5 && e.speed > 110 && Math.random() < 0.7) {
+      const span = inf.span * 0.48;
+      for (const sd of [-1, 1]) { _v.set(sd * span, 0, 0.5).applyQuaternion(e.quat).add(e.pos); fx.wingVapor(_v, e.vel); }
+    }
+    if (e.era === 'jet' && e.pos.y > 7500 && Math.random() < 0.8) {
+      for (const n of inf.nozzles) { _v.fromArray(n).applyQuaternion(e.quat).add(e.pos); fx.smoke.spawn({ x: _v.x, y: _v.y, z: _v.z, life: 6, s0: 2, s1: 9, c0: [1, 1, 1, 0.45], c1: [1, 1, 1, 0], drag: 0.2 }); }
+    }
+  }
+
   updateAuth(e, dt) {
     const w = this.world;
     if (e.dying) {
       e.dyingT += dt;
-      e.ctl.roll = e.spin * 0.9; e.ctl.pitch = -0.25; e.ctl.yaw = 0.3 * e.spin; e.ctl.throttle = 0;
+      e.ctl.roll = 0; e.ctl.pitch = 0; e.ctl.yaw = 0.3 * e.spin; e.ctl.throttle = 0;
       stepFlight(e, dt);
-      if (e.pos.y < w.ground(e.pos.x, e.pos.z) + 2 || e.dyingT > 5) this.wreck(e);
+      if (e.pos.y < w.ground(e.pos.x, e.pos.z) + 2 || e.dyingT > 6) this.wreck(e);
       return;
     }
     if (e.isBot) {
@@ -445,6 +502,12 @@ export class Game {
       if (e.fireMissile) { this.fireMissile(e, e.fireMissile.kind, e.fireMissile.target); e.fireMissile = null; }
     }
     stepFlight(e, dt);
+    if (e === this.me) {
+      const tol = e.era === 'jet' ? 8.2 : 6.2;
+      if (e.gload > tol) e.bo += (e.gload - tol) * 0.22 * dt; else e.bo = Math.max(0, e.bo - dt * (e.bo > 1 ? 0.18 : 0.35));
+      if (e.gload < -2.5) e.ro += (-2.5 - e.gload) * 0.35 * dt; else e.ro = Math.max(0, e.ro - dt * 0.5);
+      e.bo = Math.min(e.bo, 1.6); e.ro = Math.min(e.ro, 1.3);
+    }
     // Kanonen
     if (e.firing) {
       this.weapons.fireGuns(e, dt, true);
@@ -501,10 +564,10 @@ export class Game {
 
   // ------------------------------------------------------------ Netzwerk
   packState(e) {
-    const flags = (e.alive ? 1 : 0) | (e.dying ? 2 : 0) | (e.firing ? 4 : 0);
+    const flags = (e.alive ? 1 : 0) | (e.dying ? 2 : 0) | (e.firing ? 4 : 0) | (e.airbrake ? 8 : 0);
     return [e.id, r1(e.pos.x), r1(e.pos.y), r1(e.pos.z), r3(e.quat.x), r3(e.quat.y), r3(e.quat.z), r3(e.quat.w),
       r1(e.vel.x), r1(e.vel.y), r1(e.vel.z), Math.round(e.ctl.throttle * 100) / 100, flags, Math.round(e.hp * 10) / 10,
-      Math.round(e.ctl.pitch * 100) / 100, Math.round(e.ctl.roll * 100) / 100, Math.round(e.ctl.yaw * 100) / 100];
+      Math.round(e.ctl.pitch * 100) / 100, Math.round(e.ctl.roll * 100) / 100, Math.round(e.ctl.yaw * 100) / 100, packComp(e.comp)];
   }
 
   applyState(e, s) {
@@ -513,7 +576,8 @@ export class Game {
     n.t = this.time;
     if (!n.has) { e.pos.copy(n.pos); e.quat.copy(n.quat); e.vel.copy(n.vel); }
     n.has = true;
-    e.ctl.throttle = s[11]; e.firing = !!(s[12] & 4);
+    e.ctl.throttle = s[11]; e.firing = !!(s[12] & 4); e.airbrake = !!(s[12] & 8);
+    if (s[17] !== undefined && !this.isHost) unpackComp(s[17], e.comp);
     e.ctl.pitch = s[14] ?? 0; e.ctl.roll = s[15] ?? 0; e.ctl.yaw = s[16] ?? 0;
     const alive = !!(s[12] & 1);
     if (alive && !e.alive && !(s[12] & 2)) { e.alive = true; e.dying = false; e.model.root.visible = true; }
@@ -574,7 +638,7 @@ export class Game {
         break;
       }
       case 'hit':
-        if (this.isHost) this.applyDamage(m.a, m.v, m.d, m.w);
+        if (this.isHost) this.applyDamage(m.a, m.v, m.d, m.w, m.z);
         break;
       case 'crash': {
         if (!this.isHost) return;
@@ -633,7 +697,7 @@ export class Game {
           if (e.isLocal) {
             const hp = s[13];
             if (hp < e.hp - 0.01 && !e.dying) this.onMeHurt();
-            if (!e.dying) e.hp = hp;
+            if (!e.dying) { e.hp = hp; if (s[17] !== undefined) unpackComp(s[17], e.comp); }
             continue;
           }
           e.hp = s[13];
@@ -656,7 +720,7 @@ export class Game {
           const v = this.entities.get(m.v);
           const wasAlive = v?.alive;
           if (v) v.dying = false;
-          this.applyKill(m.v, m.k, m.w);
+          this.applyKill(m.v, m.k, m.w, m.b);
           if (v && !wasAlive) v.dying = false; // lokal bereits zerschellt
         }
         break;

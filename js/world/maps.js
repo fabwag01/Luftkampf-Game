@@ -42,13 +42,13 @@ function makeKanal() {
     if (h < 0) return { c: mixc(SHALLOW, DEEP, smoothstep(-1, -22, h)), f: 0 };
     const dE = coastE(x) - z, dF = z - coastF(x);
     const coast = Math.min(Math.abs(dE), Math.abs(dF));
-    if (h < 3.5 && coast < 160) return { c: SAND, f: 0 };
+    if (h < 1.8 && coast < 160) return { c: SAND, f: 0 };
     if (ny < 0.82 && dE > -10 && dE < 140 && h < 130) return { c: mixc(CHALK, ROCK, n.noise(x / 40, z / 40) * 0.2 + 0.1), f: 0 };
     const v = 0.5 + 0.5 * n.noise(x / 700, z / 700);
     let c = mixc(GRASS, GRASS2, v);
     if (ny < 0.9) c = mixc(c, ROCK, smoothstep(0.9, 0.75, ny));
     const fo = forest(x, z);
-    if (fo > 0.38) return { c: FOREST, f: 0 };
+    if (fo > 0.38) return { c: FOREST, f: -smoothstep(0.38, 0.5, fo) };
     const f = smoothstep(150, 400, coast) * smoothstep(0.32, 0.2, fo) * smoothstep(0.85, 0.95, ny);
     return { c, f };
   }
@@ -88,7 +88,8 @@ function makeKanal() {
     desc: 'Weiße Kreidefelsen, Felder mit Hecken, Hafenstädte und Frachtkonvois im Kanal. Klassisches Luftschlacht-Terrain.',
     waterLevel: 0, altBonus: 0,
     sky: { zenith: 0x3b6db3, horizon: 0xc0d5e6, sun: [0.5, 0.62, -0.6], sunColor: 0xfff0d2, sunI: 3.0, hemiSky: 0xbcd6f0, hemiGround: 0x56663f, hemiI: 1.0, fog: 0xbcd0e0, fogDensity: 0.000046 },
-    water: { color: 0x24566c, opacity: 0.86, rough: 0.1 },
+    beach: { color: 0xcfc296, h: 2.2 },
+    water: { color: 0x24566c, shallow: 0x4d8a83, deep: 0x163e52, opacity: 1, rough: 0.12 },
     clouds: { count: 48, min: 1300, max: 2100, size: [380, 700], tint: 0xffffff },
     height, color, treeAt, villages, specials,
     spawns: { blue: { x: 0, z: -6000, dx: 0, dz: 1 }, red: { x: 0, z: 6000, dx: 0, dz: -1 } },
@@ -109,7 +110,7 @@ function makePazifik() {
     { type: 'jungle', x: 6300, z: -4400, r: 600, h: 70 },
     { type: 'jungle', x: -6600, z: 4800, r: 520, h: 55 },
   ];
-  const SAND = L(0xe0d3a4), WSAND = L(0xd8cc98), JUNGLE = L(0x2e5a24), JUNGLE2 = L(0x3d6e2a), ROCK = L(0x5a4e46), DARK = L(0x2b2522),
+  const SAND = L(0xe0d3a4), WSAND = L(0xd8cc98), JUNGLE = L(0x22451a), JUNGLE2 = L(0x2f5e27), ROCK = L(0x5a4e46), DARK = L(0x2b2522),
     DEEP = L(0x0f2c3a), REEF = L(0xc9c6a0), STRIP = L(0x8a7c5c);
   const islandProf = (rr, R, H, pw) => (rr < R ? -6 + (H + 6) * Math.pow(1 - rr / R, pw) : -6 - 50 * smoothstep(R, R + 700, rr));
 
@@ -147,13 +148,13 @@ function makePazifik() {
   function color(x, z, h, ny) {
     if (h < 0) return { c: mixc(REEF, DEEP, smoothstep(-1.5, -28, h)), f: 0 };
     if (x > 3960 && x < 5440 && z > 3650 && z < 3850 && Math.abs(h - 14) < 1.5) return { c: STRIP, f: 0 };
-    if (h < 4) return { c: h < 1.2 ? WSAND : SAND, f: 0 };
+    if (h < 1.6) return { c: h < 1.0 ? WSAND : SAND, f: 0 };
     let c = mixc(JUNGLE, JUNGLE2, 0.5 + 0.5 * n.noise(x / 400, z / 400));
     if (h > 380) c = mixc(c, ROCK, smoothstep(380, 560, h));
     if (ny < 0.8) c = mixc(c, ROCK, smoothstep(0.8, 0.6, ny));
     const dv = Math.hypot(x - 2600, z + 1800);
     if (dv < 420) c = mixc(c, DARK, smoothstep(420, 200, dv));
-    return { c, f: 0 };
+    return { c, f: -smoothstep(6, 14, h) * (1 - smoothstep(330, 450, h)) * smoothstep(0.75, 0.88, ny) };
   }
 
   function treeAt(x, z, h, ny, r) {
@@ -181,7 +182,8 @@ function makePazifik() {
     desc: 'Türkise Lagunen, ein rauchender Vulkan, Dschungelinseln mit Feldflugplatz und ein Flugzeugträger-Verband.',
     waterLevel: 0, altBonus: 0,
     sky: { zenith: 0x2a68c2, horizon: 0xbfe0f0, sun: [0.25, 0.9, 0.3], sunColor: 0xfffaf0, sunI: 3.3, hemiSky: 0xc4e2ff, hemiGround: 0x3f6a54, hemiI: 1.1, fog: 0xbfe0ef, fogDensity: 0.00004 },
-    water: { color: 0x1a7d93, opacity: 0.78, rough: 0.08 },
+    beach: { color: 0xe3d6a8, h: 3.2 },
+    water: { color: 0x1a7d93, shallow: 0x2aa9a6, deep: 0x0a4570, opacity: 1, rough: 0.1 },
     clouds: { count: 55, min: 900, max: 1500, size: [300, 620], tint: 0xffffff },
     height, color, treeAt, villages, specials, volcano: { x: 2600, z: -1800, h: 700 },
     spawns: { blue: { x: 0, z: 6000, dx: 0, dz: -1 }, red: { x: 0, z: -6000, dx: 0, dz: 1 } },
@@ -223,19 +225,21 @@ function makeAlpen() {
     const snowLine = 2250 + 220 * n.noise(x / 1200, z / 1200);
     const treeLine = 1750 + 150 * n.noise(x / 900 + 5, z / 900);
     const steep = smoothstep(0.78, 0.6, ny);
-    let c;
+    let c, forest = 0;
     if (h < treeLine) {
       const m = mask(x, z);
       if (m < 0.12 && ny > 0.93) {
         c = mixc(MEADOW, MEADOW2, 0.5 + 0.5 * n.noise(x / 500, z / 500));
         return { c, f: smoothstep(0.12, 0.04, m) * 0.85 };
       }
-      c = n.noise(x / 700, z / 700) > -0.35 ? FOREST : MEADOW;
+      const fo = n.noise(x / 700, z / 700);
+      c = fo > -0.35 ? FOREST : MEADOW;
+      forest = smoothstep(-0.35, -0.2, fo) * smoothstep(0.68, 0.8, ny) * (1 - smoothstep(treeLine - 120, treeLine, h));
     } else c = mixc(ALP, ROCK, smoothstep(treeLine, snowLine, h) * 0.7);
     c = mixc(c, mixc(ROCK, ROCK2, 0.5 + 0.5 * n.noise(x / 150, z / 150)), steep);
     if (h > snowLine) c = mixc(c, SNOW, smoothstep(0.3, 0.55, ny) * smoothstep(snowLine, snowLine + 120, h));
     else if (h > snowLine - 350 && ny > 0.7) c = mixc(c, SNOW, 0.45 * smoothstep(snowLine - 350, snowLine, h));
-    return { c, f: 0 };
+    return { c, f: -forest * (1 - steep) };
   }
   function treeAt(x, z, h, ny, r) {
     if (h < WATER + 4 || ny < 0.68) return null;
@@ -259,7 +263,8 @@ function makeAlpen() {
     desc: 'Enge Täler zwischen 3000ern, ein Bergsee, Dörfer mit Zwiebeltürmen und eine Burg. Ideal für Tiefflug-Duelle.',
     waterLevel: WATER, altBonus: 2700,
     sky: { zenith: 0x355a9a, horizon: 0xf2d2b0, sun: [-0.75, 0.32, -0.35], sunColor: 0xffd7a8, sunI: 2.8, hemiSky: 0xb7c8ea, hemiGround: 0x4f5440, hemiI: 0.95, fog: 0xd6d4d4, fogDensity: 0.000036 },
-    water: { color: 0x1f5560, opacity: 0.88, rough: 0.06 },
+    beach: { color: 0x8c8474, h: 1.4 },
+    water: { color: 0x1f5560, shallow: 0x3d6a5a, deep: 0x123a46, opacity: 1, rough: 0.15 },
     clouds: { count: 40, min: 3900, max: 4700, size: [420, 800], tint: 0xfff2e6 },
     height, color, treeAt, villages, specials,
     spawns: { blue: { x: -6200, z: zv(-6200), dx: 1, dz: 0 }, red: { x: 6200, z: zv(6200), dx: -1, dz: 0 } },

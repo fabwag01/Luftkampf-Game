@@ -29,7 +29,14 @@ let m;
 try {
   m = new AircraftModel(type, team);
   scene.add(m.root);
-  m.animate({ pitch: 0.6, roll: 0.5, yaw: 0.4 }, 1, 1.1);
+  const thr = parseFloat(params.get('thr') ?? '1.1');
+  for (let i = 0; i < 30; i++) m.animate({ pitch: 0.6, roll: 0.5, yaw: 0.4, throttle: thr }, 0.1, thr, { airbrake: params.has('ab'), look: params.has('look') ? new THREE.Vector3(-30, 8, -5) : null, aoa: 0.3 });
+  const brk = params.get('brk');
+  if (brk) {
+    const list = [...(m.parts[brk] || [])];
+    m.breakOff(brk, scene, { addPart(o) { o.position.add(new THREE.Vector3(brk === 'wL' ? -2.5 : brk === 'wR' ? 2.5 : 0, -0.8, brk === 't' ? 2.5 : 0)); o.rotation.z += 0.4; } }, new THREE.Vector3());
+    document.title = 'parts ' + list.length;
+  }
 } catch (e) { document.title = 'ERR ' + e.message; console.error(e.stack); }
 const cam = new THREE.PerspectiveCamera(35, 1000/640, 0.1, 500);
 const L = m?.info?.length || 10;

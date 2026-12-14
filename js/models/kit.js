@@ -7,6 +7,8 @@ import {
 import { propDiscTex } from './textures.js';
 import { DEG, clamp } from '../util.js';
 
+const IDENT = new THREE.Matrix4();
+
 export class PlaneKit {
   constructor(opts = {}) {
     this.root = new THREE.Group();
@@ -16,7 +18,14 @@ export class PlaneKit {
     this.hardpoints = []; // {pos, kind}
     this.nozzles = [];
     this.wings = {};
-    this.info = { eye: [0, 0.8, 0], engine: [0, 0, -2] };
+    this.info = { eye: [0, 0.8, 0], engine: [0, 0, -2], exhausts: [] };
+    this.decalMats = new Map();
+  }
+
+  static partOf(key, side) {
+    if (key === 'stab' || key === 'fin' || key === 'finL' || key === 'finR') return 't';
+    if (key === 'wing') return side > 0 ? 'wR' : 'wL';
+    return null;
   }
 
   add(geo, mat = this.skin, name) {
@@ -45,10 +54,13 @@ export class PlaneKit {
       paint(w.geo, fn);
       const m = this.add(w.geo);
       m.name = key;
+      const part = PlaneKit.partOf(key, def.single ? 0 : side);
+      if (part) m.userData.part = part;
       for (const s of w.surfaces) {
         paint(s.geo, fn);
         const hp = hingePart(s, this.skin, s.name);
         hp.userData.ctrl = { role: roles[s.name] ?? s.name, side, axis: hp.userData.axis.toArray() };
+        if (part) hp.userData.part = part;
         delete hp.userData.axis;
         this.root.add(hp);
       }
@@ -67,6 +79,7 @@ export class PlaneKit {
       const b = a.clone().add(new THREE.Vector3(side, 0, 0));
       const hp = hingePart({ name: key, geo: w.geo, hingeA: a, hingeB: b }, this.skin, key);
       hp.userData.ctrl = { role, side, axis: hp.userData.axis.toArray() };
+      if (key === 'stab') hp.userData.part = 't';
       delete hp.userData.axis;
       this.root.add(hp);
       this.wings[key] = this.wings[key] || { def, res: {} };
@@ -90,7 +103,12 @@ export class PlaneKit {
   decalWing(key, side, o, tex) {
     const w = this.wings[key];
     const wg = w.res[side];
-    const d = wingDecal(wg, w.def, o, decalMaterial(tex));
+    let mat = this.decalMats.get(tex);
+    if (!mat) { mat = decalMaterial(tex); mat.side = THREE.DoubleSide; this.decalMats.set(tex, mat); }
+    const d = wingDecal(wg, w.def, o, mat);
+    d.material = mat;
+    const part = PlaneKit.partOf(key, w.def.single ? 0 : side);
+    if (part) d.userData.part = part;
     this.root.add(d);
   }
 
@@ -144,30 +162,40 @@ export class PlaneKit {
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.26, 4, 10), mat(jacket));
     torso.scale.set(1.15, 1, 0.8);
     g.add(torso);
+    const hg = new THREE.Group();
+    hg.name = 'head';
+    hg.position.set(0, 0.27, 0);
+    g.add(hg);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), mat(0xd9a77f, 0.6));
-    head.position.set(0, 0.33, -0.01);
-    g.add(head);
+    head.position.set(0, 0.06, -0.01);
+    hg.add(head);
     const helmetC = style === 'jet' ? 0xd8d8d2 : 0x5b3b22;
     const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.118, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), mat(helmetC, style === 'jet' ? 0.35 : 0.7));
     helmet.position.copy(head.position).add(new THREE.Vector3(0, 0.012, 0.01));
-    g.add(helmet);
+    hg.add(helmet);
     if (style === 'jet') {
       const visor = new THREE.Mesh(new THREE.SphereGeometry(0.122, 16, 10, Math.PI * 0.6, Math.PI * 0.8, Math.PI * 0.28, Math.PI * 0.3), mat(0x1a1d22, 0.1, 0.8));
       visor.position.copy(head.position);
       visor.rotation.y = Math.PI;
-      g.add(visor);
+      hg.add(visor);
       const mask = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.09, 10), mat(0x3b4038));
-      mask.rotation.x = Math.PI / 2; mask.position.set(0, 0.29, -0.1);
-      g.add(mask);
+      mask.rotation.x = Math.PI / 2; mask.position.set(0, 0.02, -0.1);
+      hg.add(mask);
+      const hose = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.014, 5, 10, Math.PI * 0.7), mat(0x2a2d28));
+      hose.position.set(0.05, -0.09, -0.06); hose.rotation.set(0, 0, -1.2);
+      g.add(hose);
     } else {
       for (const sx of [-1, 1]) {
         const gg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.03, 10), mat(0x9db3c0, 0.15, 0.7));
-        gg.rotation.x = Math.PI / 2; gg.position.set(sx * 0.045, 0.39, -0.1);
-        g.add(gg);
+        gg.rotation.x = Math.PI / 2; gg.position.set(sx * 0.045, 0.12, -0.1);
+        hg.add(gg);
       }
       const mask = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.05), mat(0x3a3f2f));
-      mask.position.set(0, 0.29, -0.1);
-      g.add(mask);
+      mask.position.set(0, 0.02, -0.1);
+      hg.add(mask);
+      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.03, 6, 12), mat(0xe8e2d0, 0.9));
+      scarf.rotation.x = Math.PI / 2; scarf.position.set(0, 0.2, 0);
+      g.add(scarf);
     }
     g.position.set(...pos);
     g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
@@ -250,10 +278,58 @@ export class PlaneKit {
         g.rotateY(s * -0.35);
         g.translate(s * (pr.w + 0.03), y, z);
         geos.push(g);
+        this.info.exhausts.push([s * (pr.w + 0.11), y, z + 0.04]);
       }
     }
     const m = mesh(mergeGeos(geos), this.mats.exhaust);
     this.root.add(m);
+  }
+
+  // Verkleidung zwischen Rumpf und Flügelwurzel (glättet den Übergang)
+  rootFillet(prof, zLE, zTE, yWing, fn, bulge = 0.1) {
+    const keys = [];
+    const n = 7;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const z = zLE - 0.25 + (zTE + 0.7 - (zLE - 0.25)) * t;
+      const pr = prof(z);
+      const b = bulge * Math.sin(Math.PI * Math.min(1, t * 1.3)) + 0.01;
+      keys.push({ z, w: pr.w + b, ht: 0.05 + 0.1 * Math.sin(Math.PI * t), hb: 0.12 + 0.12 * Math.sin(Math.PI * t), yc: yWing + 0.06, n: 2.4 });
+    }
+    const g = loft(makeProfile(keys), { nLong: 24, nRad: 28, capStart: true, capEnd: true });
+    return this.painted(g, fn);
+  }
+
+  rod(a, b, r, color = 0x2a2a2a, mat) {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+    const len = A.distanceTo(B);
+    const g = new THREE.CylinderGeometry(r, r, len, 8);
+    g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()));
+    g.translate(A.x, A.y, A.z);
+    paint(g, () => color);
+    return this.add(g, mat ?? this.mats.vcolShiny);
+  }
+
+  blade(x, y, z, h, len, color, down = false) {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0); shape.lineTo(len, 0); shape.lineTo(len * 0.55, h); shape.lineTo(len * 0.2, h); shape.lineTo(0, 0);
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: false });
+    g.translate(0, 0, -0.01);
+    g.rotateY(-Math.PI / 2);
+    if (down) g.rotateZ(Math.PI);
+    g.translate(x, y, z);
+    paint(g, () => color);
+    return this.add(g, this.mats.vcol);
+  }
+
+  formationLight(x, y, z, w, h, rotY = 0) {
+    this.mats.form ??= new THREE.MeshBasicMaterial({ color: 0x9dffb0, transparent: true, opacity: 0.55 });
+    const g = new THREE.PlaneGeometry(w, h);
+    g.rotateY(rotY); g.translate(x, y, z);
+    const m = new THREE.Mesh(g, this.mats.form);
+    this.root.add(m);
+    return m;
   }
 
   gunBarrel(pos, len, r = 0.022, fairing = 0) {
@@ -275,25 +351,43 @@ export class PlaneKit {
     if (tail) { const t = new THREE.Mesh(sg, this.mats.nav.white); t.position.set(...tail); this.root.add(t); }
   }
 
-  // Düse mit Klappen + Nachbrennerflamme
+  // Düse mit beweglichen Klappen, glühendem Inneren und Nachbrennerflamme
   nozzle(x, y, z0, len, r0, r1, o = {}) {
-    const pts = [];
-    const segs = 48;
-    const pos = [];
-    const g = lathe([[r0, z0], [r0 * 0.99, z0 + len * 0.3], [r1, z0 + len]], segs);
-    paint(g, (p) => {
-      const a = Math.atan2(p.y, p.x);
-      const petal = 0.5 + 0.5 * Math.cos(a * (o.petals ?? 16));
-      const t = clamp((p.z - z0) / len, 0, 1);
-      const c = new THREE.Color(0x6a6560).lerp(new THREE.Color(0x3b3530), t * 0.8);
-      return c.multiplyScalar(0.85 + 0.15 * petal);
-    });
-    g.translate(x, y, 0);
-    this.add(g, this.mats.nozzle);
-    // dunkles Inneres
-    const inner = new THREE.Mesh(new THREE.CircleGeometry(r1 * 0.92, 24), this.mats.intake);
-    inner.position.set(x, y, z0 + len * 0.6);
-    this.root.add(inner);
+    const grp = new THREE.Group();
+    grp.name = 'nozzleG';
+    grp.position.set(x, y, 0);
+    // fester Übergang
+    const ring = lathe([[r0 * 1.02, z0 - 0.05], [r0, z0 + len * 0.25]], 40);
+    paint(ring, () => 0x5a5652);
+    grp.add(mesh(ring, this.mats.nozzle));
+    // Klappen (Petals): einzelne Segmente, die sich mit dem Schub öffnen
+    const petals = new THREE.Group();
+    petals.name = 'petals';
+    petals.position.z = z0 + len * 0.25;
+    const n = o.petals ?? 16;
+    const pl = len * 0.75;
+    const pg = new THREE.CylinderGeometry(r1, r0, pl, 3, 1, true, -Math.PI / n * 1.05, (Math.PI * 2 / n) * 1.05);
+    pg.rotateX(Math.PI / 2); pg.translate(0, 0, pl / 2);
+    paint(pg, (p) => new THREE.Color(0x77706a).lerp(new THREE.Color(0x3a3430), Math.min(1, p.z / pl)));
+    for (let i = 0; i < n; i++) {
+      const pm = mesh(pg, this.mats.nozzleDS);
+      pm.rotation.z = (i / n) * Math.PI * 2;
+      petals.add(pm);
+    }
+    grp.add(petals);
+    // dunkles Inneres + Turbinen-Glühen
+    const inner = new THREE.Mesh(new THREE.CircleGeometry(r1 * 0.95, 24), this.mats.intake);
+    inner.position.z = z0 + len * 0.35;
+    grp.add(inner);
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(r1 * 0.8, 24), new THREE.MeshBasicMaterial({ color: 0xff7a30, transparent: true, opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.name = 'nozzleGlow';
+    glow.position.z = z0 + len * 0.36;
+    grp.add(glow);
+    // Turbinenstern
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(r1 * 0.25, r1 * 0.35, 0.25, 12), this.mats.dark);
+    st.rotation.x = Math.PI / 2; st.position.z = z0 + len * 0.3;
+    grp.add(st);
+    this.root.add(grp);
     // Flamme
     const fl = new THREE.Group();
     fl.name = 'flame';
@@ -304,7 +398,6 @@ export class PlaneKit {
     const core = new THREE.Mesh(new THREE.ConeGeometry(r1 * 0.5, 1.6, 16, 1, true), this.mats.flameCore);
     core.rotation.x = Math.PI / 2; core.position.z = 0.8;
     fl.add(core);
-    // Schockdiamanten
     for (let i = 0; i < 4; i++) {
       const d = new THREE.Mesh(new THREE.SphereGeometry(r1 * 0.32, 10, 8), this.mats.flameCore);
       d.scale.set(1, 1, 1.8);
@@ -315,6 +408,24 @@ export class PlaneKit {
     fl.visible = false;
     this.root.add(fl);
     this.nozzles.push([x, y, z0 + len]);
+  }
+
+  // Luftbremse auf dem Rumpfrücken (klappt nach oben auf)
+  airbrake(z0, len, w, y, fn) {
+    const g = new THREE.Group();
+    g.name = 'airbrake';
+    g.position.set(0, y, z0);
+    const shape = new THREE.Shape();
+    shape.moveTo(-w / 2, 0); shape.lineTo(w / 2, 0); shape.lineTo(w * 0.42, len); shape.lineTo(-w * 0.42, len); shape.lineTo(-w / 2, 0);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false });
+    geo.rotateX(Math.PI / 2); geo.translate(0, 0.02, 0);
+    paint(geo, (p) => fn(new THREE.Vector3(p.x, p.y + y, p.z + z0), new THREE.Vector3(0, 1, 0)));
+    g.add(mesh(geo, this.skin));
+    const ram = cyl(0.03, 0.03, len * 0.5, 6); ram.rotateX(-0.6); ram.translate(0, -0.12, len * 0.3);
+    paint(ram, () => 0x555555);
+    g.add(mesh(ram, this.mats.vcol));
+    g.userData.ctrl = { role: 'airbrake', side: 1, axis: [1, 0, 0] };
+    this.root.add(g);
   }
 
   // Lenkflugkörper-Modell
@@ -367,11 +478,50 @@ export class PlaneKit {
   }
 
   finish(extra = {}) {
-    this.root.traverse((o) => { if (o.isMesh && o.castShadow === undefined) o.castShadow = true; });
-    this.root.userData.model = {
-      guns: this.guns, hardpoints: this.hardpoints, nozzles: this.nozzles, ...this.info, ...extra,
-    };
+    const info = { guns: this.guns, hardpoints: this.hardpoints, nozzles: this.nozzles, ...this.info, ...extra };
+    this.classifyParts(info);
+    this.consolidate();
+    this.root.userData.model = info;
     return this.root;
+  }
+
+  // Kleinteile außerhalb des Rumpfes der jeweiligen Tragfläche zuordnen (für Flügelabriss)
+  classifyParts(info) {
+    const fw = info.fusW ?? (info.jet ? 1.2 : 0.6);
+    const tailZ = info.tail?.[2] ?? 99;
+    const skip = new Set(['prop', 'pilot', 'canopy', 'canopyFrame', 'cockpitInt', 'flame', 'nozzleG', 'airbrake']);
+    const box = new THREE.Box3(), c = new THREE.Vector3();
+    for (const o of this.root.children) {
+      if (o.userData.part || skip.has(o.name)) continue;
+      box.setFromObject(o);
+      if (box.isEmpty()) continue;
+      box.getCenter(c);
+      if (Math.abs(c.x) > fw * 1.1 && c.z < tailZ - 1.2) o.userData.part = c.x > 0 ? 'wR' : 'wL';
+    }
+  }
+
+  // statische Meshes gleichen Materials (und gleichen Bauteils) zu einem Mesh verschmelzen
+  consolidate() {
+    const keep = new Set(['canopy', 'canopyFrame', 'missile']);
+    const groups = new Map();
+    const remove = [];
+    for (const o of this.root.children) {
+      if (!o.isMesh || keep.has(o.name) || o.userData.ctrl) continue;
+      o.updateMatrix();
+      let geo = o.geometry;
+      if (!o.matrix.equals(IDENT)) { geo = geo.clone(); geo.applyMatrix4(o.matrix); }
+      const key = o.material.uuid + '|' + (o.userData.part ?? '');
+      if (!groups.has(key)) groups.set(key, { mat: o.material, part: o.userData.part, geos: [], shadow: o.castShadow, ro: o.renderOrder });
+      groups.get(key).geos.push(geo);
+      remove.push(o);
+    }
+    for (const o of remove) this.root.remove(o);
+    for (const g of groups.values()) {
+      const m = mesh(g.geos.length === 1 ? g.geos[0] : mergeGeos(g.geos), g.mat);
+      m.castShadow = g.shadow; m.renderOrder = g.ro;
+      if (g.part) m.userData.part = g.part;
+      this.root.add(m);
+    }
   }
 }
 

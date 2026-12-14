@@ -270,6 +270,7 @@ export function mergeGeos(geos) {
   // einfache Zusammenführung (position, normal, color optional)
   let total = 0, totalIdx = 0;
   const hasColor = geos.every((g) => g.attributes.color);
+  const hasUv = geos.every((g) => g.attributes.uv);
   for (const g of geos) {
     if (!g.attributes.normal) g.computeVertexNormals();
     total += g.attributes.position.count;
@@ -277,6 +278,7 @@ export function mergeGeos(geos) {
   }
   const pos = new Float32Array(total * 3), nrm = new Float32Array(total * 3);
   const col = hasColor ? new Float32Array(total * 3) : null;
+  const uvs = hasUv ? new Float32Array(total * 2) : null;
   const idx = new Uint32Array(totalIdx);
   let vo = 0, io = 0;
   for (const g of geos) {
@@ -284,6 +286,7 @@ export function mergeGeos(geos) {
     pos.set(p.array.subarray(0, p.count * 3), vo * 3);
     nrm.set(n.array.subarray(0, n.count * 3), vo * 3);
     if (col) col.set(g.attributes.color.array.subarray(0, p.count * 3), vo * 3);
+    if (uvs) uvs.set(g.attributes.uv.array.subarray(0, p.count * 2), vo * 2);
     if (g.index) { for (let i = 0; i < g.index.count; i++) idx[io++] = g.index.array[i] + vo; }
     else { for (let i = 0; i < p.count; i++) idx[io++] = i + vo; }
     vo += p.count;
@@ -292,6 +295,7 @@ export function mergeGeos(geos) {
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   if (col) out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (uvs) out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }
@@ -373,17 +377,36 @@ float pline(float v, float s){ float fw = fwidth(v); float d = 0.5*s - abs(fract
 float h3(vec3 p){ p = fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
  return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
-            mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }`)
+            mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float gPanel; float gRivet;
+float bandDist(float v, float s){ return abs(fract(v / s + 0.5) - 0.5) * s; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
   float lz = pline(vMPos.z + 0.37, uPanel);
   float lx = pline(vMPos.x + 0.21, uPanel * 0.8);
   float l = max(lz, lx * 0.8);
   float wear = vnoise(vMPos * 5.0) * 0.5 + vnoise(vMPos * 19.0) * 0.5;
-  diffuseColor.rgb *= (1.0 - l * uPanelStr) * (0.93 + 0.12 * wear);
+  // Nietreihen parallel zu den Blechstößen
+  float dz = bandDist(vMPos.z + 0.37, uPanel), dx = bandDist(vMPos.x + 0.21, uPanel * 0.8);
+  float band = max(1.0 - smoothstep(0.012, 0.02, abs(min(dz, dx) - 0.028)), 0.0);
+  vec3 rq = fract(vMPos / 0.055) - 0.5;
+  float rv = (1.0 - smoothstep(0.08, 0.16, length(rq))) * band;
+  float fw = fwidth(vMPos.z);
+  gRivet = rv * (1.0 - smoothstep(0.004, 0.012, fw));
+  gPanel = l;
+  diffuseColor.rgb *= (1.0 - l * uPanelStr) * (0.93 + 0.12 * wear) * (1.0 - 0.12 * gRivet);
+}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float hgt = -gPanel * 0.0016 + gRivet * 0.0007;
+  vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+  vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+  float det = dot(dpx, r1);
+  vec2 dh = vec2(dFdx(hgt), dFdy(hgt));
+  vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
+  normal = normalize(abs(det) * normal - grad);
 }`);
   };
-  m.customProgramCacheKey = () => 'skin' + panel + '_' + strength;
+  m.customProgramCacheKey = () => 'skin2_' + panel + '_' + strength;
   return m;
 }
 
@@ -398,6 +421,7 @@ export function sharedMats() {
   MATS.vcol = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
   MATS.vcolShiny = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.6 });
   MATS.nozzle = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.9 });
+  MATS.nozzleDS = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.85, side: THREE.DoubleSide });
   MATS.intake = new THREE.MeshStandardMaterial({ color: 0x070809, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   MATS.flame = new THREE.MeshBasicMaterial({ color: 0xffa860, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
   MATS.flameCore = new THREE.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
