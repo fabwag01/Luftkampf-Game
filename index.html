@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Luftkampf – Browser-Dogfight mit Multiplayer</title>
+<meta name="description" content="Luftkampf: Browser-Dogfight mit WW2-Propellerjägern und modernen Jets, Bots und Peer-to-Peer-Multiplayer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%23e8c070' d='M32 4l5 22 23 6v6l-23-2-2 14 8 6v4l-11-3-11 3v-4l8-6-2-14-23 2v-6l23-6z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+<script src="vendor/peerjs.min.js"></script>
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+
+<!-- ============================== Hauptmenü -->
+<div id="menu" class="screen">
+  <div class="menu-left">
+    <header class="brand">
+      <div class="logo">LUFTKAMPF</div>
+      <div class="tag">Dogfight im Browser · Bots · Multiplayer</div>
+    </header>
+
+    <div id="inviteBox" class="panel invite hidden">
+      <div class="panel-title">Einladung</div>
+      <p>Du wurdest in den Raum <b id="inviteCode">—</b> eingeladen. Ära und Karte bestimmt der Host.</p>
+      <label class="field"><span>Pilotenname</span><input id="inviteName" maxlength="18" placeholder="Pilot"></label>
+      <div class="row">
+        <button id="inviteJoin" class="btn primary">Raum beitreten</button>
+        <button id="inviteCancel" class="btn ghost">Eigenes Spiel</button>
+      </div>
+    </div>
+
+    <div id="setupBox">
+      <div class="panel">
+        <div class="panel-title">Ära</div>
+        <div class="seg" id="eraSeg">
+          <button data-era="ww2" class="on"><b>Zweiter Weltkrieg</b><small>Propellerjäger · Bordkanonen · Reflexvisier</small></button>
+          <button data-era="jet"><b>Moderne Jets</b><small>Nachbrenner · Lenkflugkörper · Jet-HUD</small></button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">Einsatzgebiet</div>
+        <div class="maps" id="mapCards"></div>
+      </div>
+
+      <div class="panel plane-panel">
+        <div class="panel-title">Flugzeug</div>
+        <div class="plane-sel">
+          <button class="arrow" id="planePrev" aria-label="Vorheriges Flugzeug">‹</button>
+          <div class="plane-info">
+            <div class="plane-name" id="planeName">—</div>
+            <div class="plane-sub" id="planeSub">—</div>
+            <div class="plane-desc" id="planeDesc"></div>
+            <div class="bars" id="planeBars"></div>
+          </div>
+          <button class="arrow" id="planeNext" aria-label="Nächstes Flugzeug">›</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="menu-right">
+    <div class="panel" id="settingsPanel">
+      <div class="panel-title">Mission</div>
+      <label class="field"><span>Pilotenname</span><input id="pilotName" maxlength="18" placeholder="Pilot"></label>
+      <div class="grid2">
+        <label class="field"><span>Team</span>
+          <select id="teamSel"><option value="blue">Blau</option><option value="red">Rot</option></select></label>
+        <label class="field"><span>KI-Stärke</span>
+          <select id="diffSel"><option value="easy">Rekrut</option><option value="normal" selected>Veteran</option><option value="hard">Fliegerass</option></select></label>
+        <label class="field"><span>Bots je Team: <b id="botsVal">4</b></span>
+          <input type="range" id="botsSel" min="0" max="8" value="4"></label>
+        <label class="field"><span>Punkteziel</span>
+          <select id="scoreSel"><option>10</option><option selected>20</option><option>30</option><option>50</option></select></label>
+        <label class="field"><span>Zeitlimit</span>
+          <select id="timeSel"><option value="5">5 Min.</option><option value="10" selected>10 Min.</option><option value="15">15 Min.</option><option value="20">20 Min.</option></select></label>
+        <label class="field"><span>Grafik</span>
+          <select id="qualSel"><option value="low">Niedrig</option><option value="medium" selected>Mittel</option><option value="high">Hoch</option></select></label>
+      </div>
+      <label class="field"><span>Steuerung</span>
+        <select id="ctrlSel"><option value="mouse">Maus-Zielen (empfohlen)</option><option value="keys">Tastatur / Maus-Knüppel</option></select></label>
+      <label class="check"><input type="checkbox" id="leadChk" checked> Vorhalte-Hilfe anzeigen</label>
+      <div class="actions">
+        <button id="btnSolo" class="btn primary big">Solo-Mission starten</button>
+        <button id="btnHost" class="btn big">Mehrspieler-Raum erstellen</button>
+      </div>
+      <div class="join-row">
+        <input id="joinCode" maxlength="6" placeholder="Raumcode" autocomplete="off">
+        <button id="btnJoin" class="btn">Beitreten</button>
+      </div>
+      <div class="status" id="menuStatus"></div>
+    </div>
+    <div class="panel help">
+      <div class="panel-title">Steuerung</div>
+      <div class="keys">
+        <div><kbd>Maus</kbd> zielen / lenken</div>
+        <div><kbd>W</kbd><kbd>S</kbd> Nase runter / hoch</div>
+        <div><kbd>A</kbd><kbd>D</kbd> rollen</div>
+        <div><kbd>Q</kbd><kbd>E</kbd> Seitenruder</div>
+        <div><kbd>R</kbd><kbd>F</kbd> Gas + / −</div>
+        <div><kbd>Leertaste</kbd> / <kbd>LMB</kbd> Bordwaffen</div>
+        <div><kbd>RMB</kbd> / <kbd>V</kbd> Rakete (Jets)</div>
+        <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wählen</div>
+        <div><kbd>X</kbd> Täuschkörper</div>
+        <div><kbd>C</kbd> Kamera · <kbd>Tab</kbd> Punkte</div>
+        <div><kbd>M</kbd> Ton · <kbd>Esc</kbd> Pause</div>
+      </div>
+    </div>
+  </div>
+  <footer class="foot">Three.js · PeerJS (WebRTC) · Alle Modelle prozedural erzeugt</footer>
+</div>
+
+<!-- ============================== Laden -->
+<div id="loading" class="screen center hidden">
+  <div class="loader">
+    <div class="prop-spin"></div>
+    <div id="loadText">Lade Einsatzgebiet …</div>
+  </div>
+</div>
+
+<!-- ============================== Hangar (Respawn / Beitritt) -->
+<div id="hangar" class="screen center hidden">
+  <div class="panel hangar-panel">
+    <div class="panel-title" id="hangarTitle">Flugzeug wählen</div>
+    <div class="hangar-list" id="hangarList"></div>
+    <div class="row">
+      <label class="field" id="hangarTeamField"><span>Team</span><select id="hangarTeam"><option value="blue">Blau</option><option value="red">Rot</option></select></label>
+      <button id="hangarGo" class="btn primary big">Starten</button>
+    </div>
+    <div class="status" id="hangarStatus"></div>
+  </div>
+</div>
+
+<!-- ============================== Pause -->
+<div id="pause" class="screen center hidden">
+  <div class="panel pause-panel">
+    <div class="panel-title">Pause</div>
+    <div id="roomBox" class="room hidden">
+      <div>Raumcode: <b id="roomCode">—</b></div>
+      <div class="row"><input id="roomLink" readonly><button id="copyLink" class="btn">Link kopieren</button></div>
+      <small>Schick den Link an Freunde – sie landen direkt in deinem Raum.</small>
+    </div>
+    <label class="field"><span>Lautstärke</span><input type="range" id="volSel" min="0" max="100" value="70"></label>
+    <label class="field"><span>Maus-Empfindlichkeit</span><input type="range" id="sensSel" min="20" max="250" value="100"></label>
+    <label class="check"><input type="checkbox" id="invertChk"> Maus-Y invertieren</label>
+    <div class="actions">
+      <button id="btnResume" class="btn primary big">Weiterfliegen</button>
+      <button id="btnQuit" class="btn ghost">Zum Hauptmenü</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== Rundenende -->
+<div id="end" class="screen center hidden">
+  <div class="panel end-panel">
+    <div class="end-title" id="endTitle">Sieg!</div>
+    <div class="end-score" id="endScore"></div>
+    <div class="end-table" id="endTable"></div>
+    <div class="actions row">
+      <button id="btnRestart" class="btn primary big">Nächste Runde</button>
+      <button id="btnEndQuit" class="btn ghost">Zum Hauptmenü</button>
+    </div>
+  </div>
+</div>
+
+<div id="clickHint" class="hint hidden">Klicken, um die Maussteuerung zu aktivieren</div>
+<div id="toast" class="toast hidden"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

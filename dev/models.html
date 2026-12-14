@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Modell-Test</title>
+<style>body{margin:0;background:#222}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { AircraftModel } from '../js/models/index.js';
+const params = new URLSearchParams(location.search);
+const type = params.get('t') || 'spitfire';
+const view = params.get('v') || 'q';
+const team = params.get('team') || 'blue';
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(1000, 640); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true;
+document.body.appendChild(r.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fa8c0);
+const pm = new THREE.PMREMGenerator(r);
+const envScene = new THREE.Scene();
+const sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.MeshBasicMaterial({ color: 0x9ec0e0, side: THREE.BackSide }));
+envScene.add(sky);
+const gnd = new THREE.Mesh(new THREE.PlaneGeometry(400,400), new THREE.MeshBasicMaterial({ color: 0x4a5a3a })); gnd.rotation.x=-Math.PI/2; gnd.position.y=-20; envScene.add(gnd);
+scene.environment = pm.fromScene(envScene).texture;
+scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x4a4030, 1.2));
+const sun = new THREE.DirectionalLight(0xfff0d8, 3); sun.position.set(5, 10, -4); sun.castShadow = true;
+sun.shadow.camera.left = -10; sun.shadow.camera.right = 10; sun.shadow.camera.top = 10; sun.shadow.camera.bottom = -10; sun.shadow.mapSize.set(2048,2048);
+scene.add(sun);
+let m;
+try {
+  m = new AircraftModel(type, team);
+  scene.add(m.root);
+  m.animate({ pitch: 0.6, roll: 0.5, yaw: 0.4 }, 1, 1.1);
+} catch (e) { document.title = 'ERR ' + e.message; console.error(e.stack); }
+const cam = new THREE.PerspectiveCamera(35, 1000/640, 0.1, 500);
+const L = m?.info?.length || 10;
+const views = { q: [L*0.75, L*0.35, -L*0.75], s: [L*1.1, 0.2, 0], t: [0.01, L*1.25, 0], b: [L*0.6, -L*0.4, L*0.7], f: [L*0.3, L*0.15, -L*1.0], c: [0, 0, 0] };
+cam.position.set(...views[view]);
+cam.lookAt(0, 0, 0);
+if (view === 'c') { const e = m.info.eye; m.setCockpit(true); cam.position.set(e[0], e[1], e[2]); cam.lookAt(e[0], e[1], e[2]-10); cam.fov=75; cam.updateProjectionMatrix(); }
+r.render(scene, cam);
+window.__done = true;
+</script></body></html>

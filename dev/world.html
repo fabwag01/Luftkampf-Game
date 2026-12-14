@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Welt-Test</title>
+<style>body{margin:0}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.min.js"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { World, QUALITY } from '../js/world/world.js';
+import { AircraftModel } from '../js/models/index.js';
+const P = new URLSearchParams(location.search);
+const mapId = P.get('m') || 'kanal';
+const r = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, preserveDrawingBuffer: true });
+r.setSize(1100, 620); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(r.domElement);
+const t0 = performance.now();
+let w;
+try { w = new World(r, mapId, QUALITY.medium, P.get('era') || 'ww2'); } catch (e) { document.title = 'ERR ' + e.message; console.error(e.stack); }
+const tBuild = performance.now() - t0;
+const cam = new THREE.PerspectiveCamera(65, 1100/620, 0.3, 80000);
+const sp = w.map.spawns.blue;
+const alt = +(P.get('alt') || 700) + w.map.altBonus * (P.get('alt') ? 0 : 1);
+const px = +(P.get('x') ?? sp.x), pz = +(P.get('z') ?? sp.z);
+cam.position.set(px, alt, pz);
+const dx = +(P.get('dx') ?? sp.dx), dz = +(P.get('dz') ?? sp.dz);
+cam.lookAt(px + dx * 1000, alt - +(P.get('down') || 250), pz + dz * 1000);
+const plane = new AircraftModel(P.get('t') || 'spitfire', 'blue');
+const fw = new THREE.Vector3(dx, -0.05, dz).normalize();
+plane.root.position.copy(cam.position).addScaledVector(fw, 22).add(new THREE.Vector3(0, -4, 0));
+plane.root.lookAt(plane.root.position.clone().sub(fw)); // nose -Z toward fw
+plane.root.rotateZ(-0.4);
+w.scene.add(plane.root);
+w.update(0.016, cam.position, null, plane.root.position);
+w.clouds.sort(cam.position);
+r.render(w.scene, cam);
+document.title = 'build ' + tBuild.toFixed(0) + 'ms calls ' + r.info.render.calls + ' tris ' + r.info.render.triangles;
+window.__done = true;
+</script></body></html>
