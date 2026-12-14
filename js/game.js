@@ -184,7 +184,8 @@ export class Game {
     const side = new THREE.Vector3(-s.dz, 0, s.dx);
     const off = rand(-1, 1) * (this.era === 'jet' ? 2500 : 1400);
     const back = rand(0, 600);
-    const x = s.x + side.x * off - s.dx * back, z = s.z + side.z * off - s.dz * back;
+    const lim = this.boundary - 700;
+    const x = clamp(s.x + side.x * off - s.dx * back, -lim, lim), z = clamp(s.z + side.z * off - s.dz * back, -lim, lim);
     const y = Math.max(era.spawnAlt + this.world.map.altBonus + rand(-150, 250), this.world.ground(x, z) + 500);
     return { x, y, z, dx: s.dx, dz: s.dz, speed: era.spawnSpeed };
   }

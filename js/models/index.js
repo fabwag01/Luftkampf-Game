@@ -35,6 +35,7 @@ export class AircraftModel {
       if (o.name === 'flame') this.flames.push(o);
       if (o.name === 'missile') this.missiles[o.userData.hp] = o;
       if (o.name === 'pilot') this.pilot = o;
+      if (o.name === 'pilot' || o.name === 'canopyFrame' || o.name === 'cockpitInt') (this.cockpitHide ??= []).push(o);
     });
     this.propAngle = Math.random() * 6;
     this.t = Math.random() * 10;
@@ -76,7 +77,7 @@ export class AircraftModel {
 
   setMissile(i, visible) { if (this.missiles[i]) this.missiles[i].visible = visible; }
   resetMissiles() { for (const m of this.missiles) if (m) m.visible = true; }
-  setCockpit(on) { if (this.pilot) this.pilot.visible = !on; }
+  setCockpit(on) { for (const o of this.cockpitHide ?? []) o.visible = !on; }
 }
 
 export const PLANE_TYPES = Object.keys(BUILDERS);

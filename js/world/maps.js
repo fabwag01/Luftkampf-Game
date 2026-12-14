@@ -91,7 +91,7 @@ function makeKanal() {
     water: { color: 0x24566c, opacity: 0.86, rough: 0.1 },
     clouds: { count: 48, min: 1300, max: 2100, size: [380, 700], tint: 0xffffff },
     height, color, treeAt, villages, specials,
-    spawns: { blue: { x: 0, z: -6200, dx: 0, dz: 1 }, red: { x: 0, z: 6200, dx: 0, dz: -1 } },
+    spawns: { blue: { x: 0, z: -6000, dx: 0, dz: 1 }, red: { x: 0, z: 6000, dx: 0, dz: -1 } },
   };
 }
 
@@ -184,7 +184,7 @@ function makePazifik() {
     water: { color: 0x1a7d93, opacity: 0.78, rough: 0.08 },
     clouds: { count: 55, min: 900, max: 1500, size: [300, 620], tint: 0xffffff },
     height, color, treeAt, villages, specials, volcano: { x: 2600, z: -1800, h: 700 },
-    spawns: { blue: { x: 0, z: 6400, dx: 0, dz: -1 }, red: { x: 0, z: -6400, dx: 0, dz: 1 } },
+    spawns: { blue: { x: 0, z: 6000, dx: 0, dz: -1 }, red: { x: 0, z: -6000, dx: 0, dz: 1 } },
   };
 }
 
@@ -262,7 +262,7 @@ function makeAlpen() {
     water: { color: 0x1f5560, opacity: 0.88, rough: 0.06 },
     clouds: { count: 40, min: 3900, max: 4700, size: [420, 800], tint: 0xfff2e6 },
     height, color, treeAt, villages, specials,
-    spawns: { blue: { x: -7000, z: zv(-7000), dx: 1, dz: 0 }, red: { x: 7000, z: zv(7000), dx: -1, dz: 0 } },
+    spawns: { blue: { x: -6200, z: zv(-6200), dx: 1, dz: 0 }, red: { x: 6200, z: zv(6200), dx: -1, dz: 0 } },
   };
 }
 
