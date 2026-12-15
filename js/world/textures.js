@@ -1,4 +1,5 @@
-// Prozedurale, kachelbare Detailtexturen (256 px – sparsam für die Leistung)
+// Prozedurale, kachelbare Detailtexturen. Erzeugt in 256 px, ausgeliefert verkleinert
+// (je nach Grafikstufe 64 oder 128 px) – spart Speicher und Bandbreite
 import * as THREE from 'three';
 import { mulberry32, clamp } from '../util.js';
 
@@ -25,13 +26,25 @@ function fbm(n, u, v, base, oct, gain = 0.5) {
   return s / t;
 }
 
-function toTexture(data, name) {
-  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+// Verkleinern durch Mittelwert über Blöcke (bleibt kachelbar)
+function shrink(data, to) {
+  if (to >= S) return data;
+  const f = S / to, out = new Uint8ClampedArray(to * to * 4);
+  for (let y = 0; y < to; y++) for (let x = 0; x < to; x++) for (let c = 0; c < 4; c++) {
+    let sum = 0;
+    for (let j = 0; j < f; j++) for (let i = 0; i < f; i++) sum += data[((y * f + j) * S + x * f + i) * 4 + c];
+    out[(y * to + x) * 4 + c] = sum / (f * f);
+  }
+  return out;
+}
+
+function toTexture(data, name, size = S) {
+  const t = new THREE.DataTexture(shrink(data, size), Math.min(size, S), Math.min(size, S), THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 4;
+  t.anisotropy = 2;
   t.colorSpace = THREE.SRGBColorSpace;
   t.name = name;
   t.needsUpdate = true;
@@ -55,9 +68,9 @@ function gen(seed, fn) {
   return d;
 }
 
-let cache = null;
-export function terrainTextures() {
-  if (cache) return cache;
+const cache = {};
+export function terrainTextures(size = 128) {
+  if (cache[size]) return cache[size];
   // Gras: Büschel, Halme, Farbvariation
   const grass = gen(11, (d, n, n2, rnd) => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -112,9 +125,9 @@ export function terrainTextures() {
       d[k] = clamp(232 * t * sp, 0, 255); d[k + 1] = clamp(238 * t * sp, 0, 255); d[k + 2] = clamp(248 * t * sp, 0, 255); d[k + 3] = 255;
     }
   });
-  cache = {
-    grass: toTexture(grass, 'grass'), rock: toTexture(rock, 'rock'), sand: toTexture(sand, 'sand'), snow: toTexture(snow, 'snow'),
+  cache[size] = {
+    grass: toTexture(grass, 'grass', size), rock: toTexture(rock, 'rock', size), sand: toTexture(sand, 'sand', size), snow: toTexture(snow, 'snow', size),
     means: [meanLinear(grass), meanLinear(rock), meanLinear(sand), meanLinear(snow)],
   };
-  return cache;
+  return cache[size];
 }

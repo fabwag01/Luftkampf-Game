@@ -9,14 +9,16 @@ import { World, QUALITY } from '../js/world/world.js';
 import { AircraftModel } from '../js/models/index.js';
 const P = new URLSearchParams(location.search);
 const mapId = P.get('m') || 'kanal';
-const r = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, preserveDrawingBuffer: true });
+const P0 = new URLSearchParams(location.search);
+const QK = P0.get('q') || 'medium';
+const r = new THREE.WebGLRenderer({ antialias: QUALITY[QK].aa, logarithmicDepthBuffer: !!QUALITY[QK].rich, preserveDrawingBuffer: true });
 r.setSize(1100, 620); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(r.domElement);
 const t0 = performance.now();
 let w;
-try { w = new World(r, mapId, QUALITY.medium, P.get('era') || 'ww2'); } catch (e) { document.title = 'ERR ' + e.message; console.error(e.stack); }
+try { w = new World(r, mapId, QUALITY[QK], P.get('era') || 'ww2'); } catch (e) { document.title = 'ERR ' + e.message; console.error(e.stack); }
 const tBuild = performance.now() - t0;
-const cam = new THREE.PerspectiveCamera(65, 1100/620, 0.3, 80000);
+const cam = new THREE.PerspectiveCamera(65, 1100/620, QUALITY[QK].rich ? 0.3 : 1.5, QUALITY[QK].rich ? 80000 : 60000);
 const sp = w.map.spawns.blue;
 const alt = +(P.get('alt') || 700) + w.map.altBonus * (P.get('alt') ? 0 : 1);
 const px = +(P.get('x') ?? sp.x), pz = +(P.get('z') ?? sp.z);

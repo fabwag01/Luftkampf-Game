@@ -5,6 +5,11 @@ import { clamp } from '../util.js';
 
 // ---------------------------------------------------------------- Profile (Rumpf-Querschnitte)
 // keys: [{z, w, ht, hb, yc, n}] – Halbbreite, Höhe über/unter Mitte, Mittel-Y, Superellipsen-Exponent
+// Detailstufe der Modell-Unterteilung (1 = voll; Niedrig/Mittel: gröber, deutlich weniger Dreiecke)
+let DET = 1;
+export function setDetail(f) { DET = f; }
+const segN = (n, min, step = 1) => Math.max(min, Math.round((n * DET) / step) * step);
+
 export function makeProfile(keys) {
   keys = keys.slice().sort((a, b) => a.z - b.z);
   const props = ['w', 'ht', 'hb', 'yc', 'n'];
@@ -62,7 +67,7 @@ export function seXAt(pr, y) {
 // Rumpf durch Querschnitte "loften"
 export function loft(profile, o = {}) {
   const z0 = o.z0 ?? profile.keys[0].z, z1 = o.z1 ?? profile.keys[profile.keys.length - 1].z;
-  const nL = o.nLong ?? 60, nR = o.nRad ?? 40;
+  const nL = segN(o.nLong ?? 60, 10), nR = segN(o.nRad ?? 40, 12, 4);
   const pos = [], idx = [];
   const zs = [];
   for (let i = 0; i <= nL; i++) {
@@ -142,7 +147,7 @@ export function airfoil(u, t, m) {
  */
 export function buildWing(o) {
   const side = o.side ?? 1;
-  const nSpan = o.nSpan ?? 36, nChord = o.nChord ?? 18;
+  const nSpan = segN(o.nSpan ?? 36, 8), nChord = segN(o.nChord ?? 18, 8);
   const thick = typeof o.thick === 'function' ? o.thick : () => o.thick ?? 0.12;
   const twist = o.twist ?? (() => 0);
   const camber = o.camber ?? 0.0;
@@ -327,7 +332,7 @@ export function mix(h1, h2, t) {
 export function lathe(points, segs = 32, phiStart = 0, phiLength = Math.PI * 2) {
   // points: [[r, z]] entlang der Achse (z). Achse = Z.
   const v2 = points.map(([r, z]) => new THREE.Vector2(Math.max(r, 0.0001), z));
-  const g = new THREE.LatheGeometry(v2, segs, phiStart, phiLength);
+  const g = new THREE.LatheGeometry(v2, segN(segs, 6), phiStart, phiLength);
   // Lathe dreht um Y – auf Z drehen
   g.rotateX(Math.PI / 2);
   g.computeVertexNormals();
@@ -337,7 +342,7 @@ export function lathe(points, segs = 32, phiStart = 0, phiLength = Math.PI * 2) 
 // Röhre zwischen Punkten
 export function tube(points, r = 0.02, seg = 6, closed = false) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => (p.isVector3 ? p : new THREE.Vector3(...p))), closed);
-  return new THREE.TubeGeometry(curve, Math.max(8, points.length * 6), r, seg, closed);
+  return new THREE.TubeGeometry(curve, segN(Math.max(8, points.length * 6), 4), r, segN(seg, 4), closed);
 }
 
 export function box(w, h, d, x = 0, y = 0, z = 0) {
@@ -347,7 +352,7 @@ export function box(w, h, d, x = 0, y = 0, z = 0) {
 }
 
 export function cyl(rTop, rBot, len, seg = 12, axis = 'z') {
-  const g = new THREE.CylinderGeometry(rTop, rBot, len, seg);
+  const g = new THREE.CylinderGeometry(rTop, rBot, len, segN(seg, 5));
   if (axis === 'z') g.rotateX(-Math.PI / 2); // +Y -> -Z : rTop vorne (Richtung -Z)
   if (axis === 'x') g.rotateZ(-Math.PI / 2);
   return g;

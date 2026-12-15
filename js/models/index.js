@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildSpitfire, buildBf109, buildP51, buildZero } from './ww2.js';
 import { buildFalke, buildHabicht, buildAdler } from './jets.js';
 import { clamp } from '../util.js';
+import { setDetail } from './builder.js';
 
 const BUILDERS = {
   spitfire: buildSpitfire, bf109: buildBf109, p51: buildP51, zero: buildZero,
@@ -11,17 +12,20 @@ const BUILDERS = {
 const JETS = new Set(['falke', 'habicht', 'adler']);
 const cache = new Map();
 
-export function getTemplate(type, team = 'blue') {
-  const key = JETS.has(type) ? `${type}|${team}` : type;
-  if (!cache.has(key)) cache.set(key, BUILDERS[type](team));
+export function getTemplate(type, team = 'blue', detail = 1) {
+  const key = (JETS.has(type) ? `${type}|${team}` : type) + '|' + detail;
+  if (!cache.has(key)) {
+    setDetail(detail);
+    try { cache.set(key, BUILDERS[type](team)); } finally { setDetail(1); }
+  }
   return cache.get(key);
 }
 
 const _v = new THREE.Vector3();
 
 export class AircraftModel {
-  constructor(type, team = 'blue') {
-    const tpl = getTemplate(type, team);
+  constructor(type, team = 'blue', opts = {}) {
+    const tpl = getTemplate(type, team, opts.detail ?? 1);
     this.type = type;
     this.root = tpl.clone(true);
     this.info = tpl.userData.model;
@@ -47,10 +51,28 @@ export class AircraftModel {
       if (o.name === 'pilot' || o.name === 'canopyFrame' || o.name === 'cockpitInt') this.cockpitHide.push(o);
     });
     for (const o of this.root.children) if (o.userData.part) this.parts[o.userData.part].push(o);
+    // Kleinteile (Antennen, Staurohre, Waffen, Pilot …) für entfernte Flugzeuge ausblendbar
+    const managed = new Set();
+    for (const o of [this.prop, this.disc, this.pilot, ...this.flames, ...this.nozzles, ...this.glows, ...this.missiles, ...this.cockpitHide]) o?.traverse?.((c) => managed.add(c));
+    this.smalls = [];
+    this.root.traverse((o) => {
+      if (!o.isMesh || managed.has(o)) return;
+      const tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+      if (tris < 400) this.smalls.push(o);
+    });
+    this.far = false;
     this.propAngle = Math.random() * 6;
     this.t = Math.random() * 10;
     this.headYaw = 0; this.headPitch = 0;
     this.broken = false;
+  }
+
+  setFar(far) {
+    if (far === this.far || this.broken) return;
+    this.far = far;
+    if (far) for (const o of this.smalls) { o.userData.vis0 = o.visible; o.visible = false; }
+    else for (const o of this.smalls) o.visible = o.userData.vis0 ?? true;
+    if (this.pilot) this.pilot.visible = !far && !this.cockpit;
   }
 
   animate(ctl, dt, thr, ext = {}) {
@@ -123,7 +145,7 @@ export class AircraftModel {
 
   setMissile(i, visible) { if (this.missiles[i]) this.missiles[i].visible = visible; }
   resetMissiles() { for (const m of this.missiles) if (m) m.visible = true; }
-  setCockpit(on) { for (const o of this.cockpitHide) o.visible = !on; }
+  setCockpit(on) { this.cockpit = on; for (const o of this.cockpitHide) o.visible = !on; }
 }
 
 export const PLANE_TYPES = Object.keys(BUILDERS);

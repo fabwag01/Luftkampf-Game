@@ -8,10 +8,13 @@ import { treeGeos, rockGeos, buildingGeos, landmarkGeos, PropSet } from './props
 import { makeProfile, loft, paint, mergeGeos, lathe, sharedMats } from '../models/builder.js';
 import { deckTex } from '../models/textures.js';
 
+// Grafikstufen. rich = aufwendige Shader (PBR-Gelände mit Triplanar-Fels und Relief, PBR-Objekte);
+// sonst schlanke Lambert-Shader. far = Sichtweite für Bäume/Objekte (danach ausgeblendet).
+// shadows: 'planes' = nur Flugzeuge werfen/empfangen Schatten, 'all' = auch Gelände/Objekte
 export const QUALITY = {
-  low: { seg: 260, trees: 3500, houses: 0.5, clouds: 0.5, shadows: false, pixel: 0.75, detail: false },
-  medium: { seg: 340, trees: 10000, houses: 0.85, clouds: 0.8, shadows: true, pixel: 1, detail: true },
-  high: { seg: 420, trees: 17000, houses: 1, clouds: 1, shadows: true, pixel: 1.5, detail: true },
+  low: { seg: 200, trees: 1500, houses: 0.45, clouds: 0.3, rocks: 0.3, shadows: false, pixel: 0.75, detail: false, tex: 64, rich: false, far: 3000, propFar: 4000, aa: false, minPixel: 0.5, modelDetail: 0.45 },
+  medium: { seg: 260, trees: 4000, houses: 0.7, clouds: 0.5, rocks: 0.6, shadows: 'planes', pixel: 1, detail: true, tex: 128, rich: false, far: 4500, propFar: 6000, aa: true, minPixel: 0.6, modelDetail: 0.6 },
+  high: { seg: 360, trees: 9000, houses: 1, clouds: 0.8, rocks: 1, shadows: 'all', pixel: 1.25, detail: true, tex: 128, rich: true, far: 8000, propFar: 9000, aa: true, minPixel: 0.7, modelDetail: 1 },
 };
 
 // Wolkenbedeckung: identisches Value-Noise in JS und GLSL (für Wolken und ihre Schatten)
@@ -69,8 +72,8 @@ function skyMaterial(sky, fogColor) {
   });
 }
 
-function terrainMaterial(map, sunDir, detail) {
-  const tx = terrainTextures();
+function terrainMaterial(map, sunDir, detail, texSize = 128) {
+  const tx = terrainTextures(texSize);
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.45 });
   const cl = map.clouds;
   const uniforms = {
@@ -178,10 +181,92 @@ ${CLOUD_GLSL}`)
   return m;
 }
 
-function waterNormalTex() {
+// Schlanker Gelände-Shader (Niedrig/Mittel): Lambert-Licht, Makro-Variation und Wolkenschatten pro
+// Eckpunkt, eine Texturabfrage je Bodenart (nur in der Nähe), kein Relief
+function terrainMaterialLite(map, sunDir, detail, texSize) {
+  const tx = terrainTextures(texSize);
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const cl = map.clouds;
+  const uniforms = {
+    tGrass: { value: tx.grass }, tRock: { value: tx.rock }, tSand: { value: tx.sand }, tSnow: { value: tx.snow },
+    uMeans: { value: tx.means }, uSun: { value: sunDir.clone() }, uCloudAlt: { value: (cl.min + cl.max) / 2 },
+    uDetail: { value: detail ? 1 : 0 },
+    uWL: { value: map.waterLevel ?? 0 }, uBeach: { value: new THREE.Color(map.beach?.color ?? 0xcfc296) }, uBeachH: { value: map.beach?.h ?? 0 },
+  };
+  const NOISE = `float th(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+float tn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(th(i),th(i+vec2(1.0,0.0)),f.x), mix(th(i+vec2(0.0,1.0)),th(i+vec2(1.0,1.0)),f.x), f.y); }`;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', `#include <common>
+attribute float aField; attribute vec4 aSplat;
+varying float vField; varying vec4 vSplat; varying vec3 vWPos; varying float vShade; varying float vUp;
+uniform vec3 uSun; uniform float uCloudAlt;
+${NOISE}
+${CLOUD_GLSL}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vField = aField; vSplat = aSplat; vUp = objectNormal.y;
+vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+vec2 csp = vWPos.xz + uSun.xz / max(uSun.y, 0.15) * (uCloudAlt - vWPos.y);
+vShade = (0.88 + 0.2 * tn(vWPos.xz * 0.012)) * (1.0 - 0.27 * smoothstep(0.57, 0.74, cloudCover(csp)));`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying float vField; varying vec4 vSplat; varying vec3 vWPos; varying float vShade; varying float vUp;
+uniform sampler2D tGrass; uniform sampler2D tRock; uniform sampler2D tSand; uniform sampler2D tSnow;
+uniform vec3 uMeans[4]; uniform float uDetail; uniform float uWL; uniform vec3 uBeach; uniform float uBeachH;
+${NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 xz = vWPos.xz;
+  float dist = length(vViewPosition);
+  vec4 w = vSplat / max(vSplat.x + vSplat.y + vSplat.z + vSplat.w, 0.001);
+  if (uDetail > 0.5 && dist < 3000.0) {
+    vec3 det = texture2D(tGrass, xz / 13.0).rgb / uMeans[0] * w.x + texture2D(tRock, xz / 17.0).rgb / uMeans[1] * w.y;
+    det += w.z > 0.02 ? texture2D(tSand, xz / 8.0).rgb / uMeans[2] * w.z : vec3(w.z);
+    det += w.w > 0.02 ? texture2D(tSnow, xz / 12.0).rgb / uMeans[3] * w.w : vec3(w.w);
+    diffuseColor.rgb *= mix(det, vec3(1.0), smoothstep(400.0, 3000.0, dist));
+  }
+  if (vField > 0.01) {
+    vec2 q = mat2(0.94, -0.34, 0.34, 0.94) * xz;
+    vec2 cs = vec2(230.0, 165.0);
+    vec2 cell = floor(q / cs);
+    float h = th(cell);
+    vec3 fc = h < 0.2 ? vec3(0.52, 0.42, 0.12) : h < 0.42 ? vec3(0.13, 0.24, 0.05) : h < 0.62 ? vec3(0.22, 0.31, 0.08) : h < 0.82 ? vec3(0.28, 0.19, 0.09) : vec3(0.36, 0.36, 0.12);
+    fc *= 0.82 + 0.3 * th(cell + 3.1);
+    float ang = th(cell + 7.7) * 3.1416;
+    fc *= 0.92 + 0.08 * sin(dot(q, vec2(cos(ang), sin(ang))) * 1.6) * (1.0 - smoothstep(150.0, 700.0, dist));
+    vec2 f = fract(q / cs) * cs;
+    float edge = min(min(f.x, cs.x - f.x), min(f.y, cs.y - f.y));
+    float fw = fwidth(edge);
+    float vis = 1.0 - smoothstep(6.0, 18.0, fw);
+    float hedge = (1.0 - smoothstep(2.0, 5.0 + fw * 1.5, edge)) * vis * (0.55 + 0.45 * step(0.25, th(cell + 1.3)));
+    float trackW = (1.0 - smoothstep(1.2, 2.4 + fw, abs(f.y - cs.y * 0.5))) * step(0.85, th(cell + 9.1)) * vis;
+    fc = mix(fc, vec3(0.32, 0.28, 0.2), trackW);
+    fc = mix(fc, vec3(0.035, 0.07, 0.018), hedge * 0.95);
+    diffuseColor.rgb = mix(diffuseColor.rgb, fc, vField);
+  }
+  if (vField < -0.01) {
+    float k = clamp(-vField, 0.0, 1.0) * (1.0 - 0.5 * smoothstep(2500.0, 7000.0, dist));
+    float c = tn(xz * 0.13);
+    diffuseColor.rgb *= mix(1.0, 0.35 + 1.1 * c * c * 1.4, k * 0.85);
+  }
+  if (uBeachH > 0.0 && vWPos.y < uWL + uBeachH * 2.0 + 1.0) {
+    float bh = uWL + uBeachH * (1.0 + (tn(xz * 0.017) - 0.5) * 0.9);
+    float bw = (1.0 - smoothstep(bh - 0.45, bh + 0.45, vWPos.y)) * smoothstep(0.5, 0.78, vUp);
+    vec3 bc = uBeach * mix(0.66, 1.0, smoothstep(uWL + 0.05, uWL + 0.8, vWPos.y));
+    diffuseColor.rgb = mix(diffuseColor.rgb, bc, bw);
+  }
+  diffuseColor.rgb *= vShade;
+}`);
+  };
+  m.customProgramCacheKey = () => 'terrainLite' + (detail ? 'd' : '');
+  return m;
+}
+
+function waterNormalTex(S = 256) {
   // Kachelbare Wellen-Höhenkarte: viele Wellenzüge mit ganzzahligen Wellenvektoren,
   // Richtungen um eine Hauptwindrichtung gestreut, Amplitude ~ k^-1.4 (Spektrum-ähnlich)
-  const S = 256;
   let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const waves = [];
   for (let i = 0; i < 56; i++) {
@@ -331,7 +416,8 @@ export class World {
     if (quality.shadows) {
       this.sun.castShadow = true;
       const s = this.sun.shadow;
-      s.mapSize.set(2048, 2048);
+      const n = quality.shadows === 'all' ? 2048 : 1024;
+      s.mapSize.set(n, n);
       s.camera.left = -45; s.camera.right = 45; s.camera.top = 45; s.camera.bottom = -45;
       s.camera.near = 10; s.camera.far = 2500;
       s.bias = -0.0004; s.normalBias = 0.04;
@@ -353,29 +439,40 @@ export class World {
     this.clouds = new CloudField(this.scene, map, this.fogInfo, this.rng, quality.clouds, cloudCover, this.sunDir);
     // Low-Poly-Objekte: flach schattiert, instanziert; Bäume wiegen sich im Wind
     this.anim = { t: { value: 0 }, rotors: [], dishes: [], gondolas: [] };
-    this.lpMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.55 });
-    this.treeMat = this.lpMat.clone();
+    // Hoch: PBR-Material; sonst günstiges Lambert-Licht. Instanzen jenseits der Sichtweite werden im
+    // Vertex-Shader auf null skaliert (keine Pixel- und kaum Rasterkosten für Objekte am Horizont)
+    const mk = () => (quality.rich
+      ? new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.55 })
+      : new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
     const tu = this.anim.t;
-    this.treeMat.onBeforeCompile = (sh) => {
-      sh.uniforms.uTime = tu;
-      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    const farFade = (mat, far, sway) => {
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uTime = tu;
+        sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
-  float ph = instanceMatrix[3].x * 0.013 + instanceMatrix[3].z * 0.017;
+  transformed *= 1.0 - smoothstep(${(far * 0.8).toFixed(1)}, ${far.toFixed(1)}, distance(instanceMatrix[3].xyz, cameraPosition));
+  ${sway ? `float ph = instanceMatrix[3].x * 0.013 + instanceMatrix[3].z * 0.017;
   float sw = max(position.y - 2.0, 0.0) * 0.02;
   transformed.x += sin(uTime * 1.2 + ph) * sw;
-  transformed.z += cos(uTime * 0.95 + ph * 1.3) * sw * 0.7;
+  transformed.z += cos(uTime * 0.95 + ph * 1.3) * sw * 0.7;` : ''}
 #endif`);
+      };
+      mat.customProgramCacheKey = () => (sway ? 'treeSway' : 'propFar') + far + (quality.rich ? 'r' : 'l');
+      return mat;
     };
-    this.treeMat.customProgramCacheKey = () => 'treeSway';
+    this.lpMat = farFade(mk(), quality.propFar, false);
+    this.treeMat = farFade(mk(), quality.far, true);
     this.trees = new PropSet(this.scene, this.treeMat);
     this.props = new PropSet(this.scene, this.lpMat);
-    this.bgeo = buildingGeos();
+    this.bgeo = buildingGeos(!quality.rich);
     this.buildVegetation(quality);
     this.buildVillages(quality);
     this.buildProps(quality);
     this.buildSpecials();
     this.trees.build();
     this.props.build();
+    // Schatten nur dort empfangen, wo es die Grafikstufe vorsieht (Flugzeuge kommen später dazu)
+    if (quality.shadows !== 'all') this.scene.traverse((o) => { if (o.isMesh) o.receiveShadow = false; });
     this.time = 0;
   }
 
@@ -429,8 +526,8 @@ export class World {
     g.setAttribute('aField', new THREE.BufferAttribute(fld, 1));
     g.setAttribute('aSplat', new THREE.BufferAttribute(spl, 4));
     g.computeBoundingSphere();
-    this.terrain = new THREE.Mesh(g, terrainMaterial(map, this.sunDir, q.detail));
-    this.terrain.receiveShadow = true;
+    this.terrain = new THREE.Mesh(g, q.rich ? terrainMaterial(map, this.sunDir, q.detail, q.tex) : terrainMaterialLite(map, this.sunDir, q.detail, q.tex));
+    this.terrain.receiveShadow = q.shadows === 'all';
     this.scene.add(this.terrain);
   }
 
@@ -467,7 +564,8 @@ export class World {
 
   buildWater() {
     const w = this.map.water;
-    const tex = waterNormalTex();
+    const rich = this.quality.rich;
+    const tex = waterNormalTex(rich ? 256 : 128);
     tex.repeat.set(1100, 1100);
     this.waterTex = tex;
     const dm = this.buildDepthMap();
@@ -490,7 +588,7 @@ float gFoam;
 float wh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
-        .replace('#include <color_fragment>', `#include <color_fragment>
+        .replace('#include <color_fragment>', rich ? `#include <color_fragment>
 {
   vec2 duv = vWP.xz / (2.0 * uDepthExt) + 0.5;
   float depth = 40.0, depthS = 40.0;
@@ -503,10 +601,31 @@ float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   float surf = smoothstep(0.86, 0.98, sin(depth * 3.0 - uTime * 1.5 + n1 * 4.0) * 0.5 + 0.5) * smoothstep(0.2, 0.5, depth) * (1.0 - smoothstep(1.2, 2.4, depth));
   gFoam = clamp(shore * (0.5 + 0.5 * n2) + surf * 0.45 * n2, 0.0, 1.0) * 0.85 * (1.0 - smoothstep(1200.0, 5000.0, length(vViewPosition)));
   diffuseColor.rgb = mix(wc, vec3(0.9, 0.94, 0.96), gFoam);
+}` : `#include <color_fragment>
+{
+  vec2 duv = vWP.xz / (2.0 * uDepthExt) + 0.5;
+  float depth = 40.0, depthS = 40.0;
+  if (duv.x > 0.0 && duv.x < 1.0 && duv.y > 0.0 && duv.y < 1.0) { vec2 dd = texture2D(uDepth, duv).rg * 40.0; depth = dd.x; depthS = dd.y; }
+  vec3 wc = mix(uShallow, uDeep, smoothstep(0.0, 20.0, max(depthS, depth * 0.6) + (wn(vWP.xz * 0.012) - 0.5) * 6.0));
+  gFoam = 0.0;
+  if (depth < 2.5 && length(vViewPosition) < 4000.0) {
+    float n1 = wn(vWP.xz * 0.07 + vec2(uTime * 0.12, uTime * 0.05));
+    float shore = 1.0 - smoothstep(0.05, 0.85, depth + (n1 - 0.5) * 0.5);
+    float surf = smoothstep(0.86, 0.98, sin(depth * 3.0 - uTime * 1.5 + n1 * 4.0) * 0.5 + 0.5) * smoothstep(0.2, 0.5, depth) * (1.0 - smoothstep(1.2, 2.4, depth));
+    gFoam = clamp(shore * (0.4 + 0.6 * n1) + surf * 0.4 * n1, 0.0, 1.0) * 0.85;
+  }
+  diffuseColor.rgb = mix(wc, vec3(0.9, 0.94, 0.96), gFoam);
 }`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.85, gFoam);')
-        .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-          `vec3 mapN;
+        .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', !rich ? `vec3 mapN;
+{
+  vec2 nuv = vNormalMapUv;
+  vec3 na = texture2D(normalMap, nuv).xyz * 2.0 - 1.0;
+  vec3 nb = texture2D(normalMap, mat2(0.8, -0.6, 0.6, 0.8) * nuv * 0.27 + vec2(uTime * 0.0019, -uTime * 0.0012)).xyz * 2.0 - 1.0;
+  float vd = length(vViewPosition);
+  mapN = na * 0.6 + nb * 0.85;
+  mapN.xy *= 1.1 * mix(1.0, 0.25, gFoam) * mix(1.0, 0.4, smoothstep(600.0, 6000.0, vd));
+}` : `vec3 mapN;
 {
   // drei gegeneinander gedrehte Wellenlagen + großräumige Variation gegen sichtbare Kachelung
   vec2 nuv = vNormalMapUv;
@@ -520,12 +639,12 @@ float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   mapN.xy *= vary * 1.2 * mix(1.0, 0.25, gFoam) * mix(1.0, 0.4, smoothstep(600.0, 6000.0, vd));
 }`);
     };
-    mat.customProgramCacheKey = () => 'water4';
+    mat.customProgramCacheKey = () => 'water4' + (rich ? 'r' : 'l');
     const g = new THREE.PlaneGeometry(140000, 140000, 1, 1);
     g.rotateX(-Math.PI / 2);
     this.water = new THREE.Mesh(g, mat);
     this.water.position.y = this.waterLevel;
-    this.water.receiveShadow = true;
+    this.water.receiveShadow = this.quality.shadows === 'all';
     this.scene.add(this.water);
   }
 
@@ -536,7 +655,7 @@ float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   }
 
   buildVegetation(q) {
-    const geos = this.treeG = treeGeos();
+    const geos = this.treeG = treeGeos(!q.rich);
     const map = this.map, rng = this.rng, T = this.trees;
     const ext = 9500;
     const tint = () => new THREE.Color().setRGB(0.86 + rng() * 0.26, 0.88 + rng() * 0.2, 0.84 + rng() * 0.2);
@@ -581,7 +700,7 @@ float wn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     const R = map.rocks;
     if (R) {
       const rg = rockGeos();
-      const nr = Math.round(R.n * (q.trees / 6000) ** 0.6);
+      const nr = Math.round(R.n * q.rocks);
       const base = new THREE.Color(R.tint);
       for (let i = 0, t = 0; i < nr && t < nr * 30; t++) {
         const x = (rng() - 0.5) * 2 * ext, z = (rng() - 0.5) * 2 * ext;

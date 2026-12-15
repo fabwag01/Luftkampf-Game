@@ -73,8 +73,12 @@ function hip(w, h, d, y, col, sides = 4) {
   const g = new THREE.ConeGeometry(Math.SQRT1_2, h, sides); g.rotateY(Math.PI / 4); g.scale(w, 1, d); g.translate(0, y + h / 2, 0);
   return facet(g, col, 0.08);
 }
+// Sparmodus: Fenster als flache Vierecke ohne Rahmen/Blumenkästen, Bäume aus gröberen Polyedern
+let LITE = false;
+const quad = (w, h, x, y, z, ry, col) => facet(at(new THREE.PlaneGeometry(w, h), x, y, z, ry), col, 0.04);
 // Fenster an den Längsseiten (±x) und Giebelseiten (±z) eines Hauses
 function windows(list, w, d, floors, glass, frame, opt = {}) {
+  if (LITE) return windowsLite(list, w, d, floors, glass, opt);
   const fh = opt.fh ?? 2.8, y0 = opt.y0 ?? 1.5, ww = opt.ww ?? 0.9, wh = opt.wh ?? 1.15;
   for (let f = 0; f < floors; f++) {
     const y = y0 + f * fh;
@@ -96,28 +100,46 @@ function windows(list, w, d, floors, glass, frame, opt = {}) {
   if (opt.door) list.push(box(0.12, 2.1, 1.1, w / 2 + 0.06, 1.05, 0, opt.door, 0, 0.05));
 }
 
+function windowsLite(list, w, d, floors, glass, opt) {
+  const fh = opt.fh ?? 2.8, y0 = opt.y0 ?? 1.5, ww = opt.ww ?? 0.9, wh = opt.wh ?? 1.15;
+  for (let f = 0; f < floors; f++) {
+    const y = y0 + f * fh, nx = Math.max(1, Math.floor(d / 3));
+    for (let i = 0; i < nx; i++) {
+      const z = -d / 2 + (i + 0.5) * (d / nx);
+      for (const sx of [-1, 1]) {
+        if (opt.door && f === 0 && sx === 1 && i === Math.floor(nx / 2)) continue;
+        list.push(quad(ww, wh, sx * (w / 2 + 0.05), y, z, sx * Math.PI / 2, glass));
+      }
+    }
+    if (opt.gableWin !== false) for (const sz of [-1, 1]) list.push(quad(ww, wh, 0, y, sz * (d / 2 + 0.05), sz > 0 ? 0 : Math.PI, glass));
+  }
+  if (opt.door) list.push(quad(1.1, 2.1, w / 2 + 0.05, 1.05, 0, Math.PI / 2, opt.door));
+}
+
 // ------------------------------------------------------------------ Vegetation
-export function treeGeos() {
+export function treeGeos(lite = false) {
   seed = 4242;
+  const D1 = lite ? 0 : 1; // Kronen-Detail
   const trunk = (h, r, col, s = 5) => cyl(r * 0.6, r, h, s, 0, h / 2, 0, col, 0.12);
   const leafy = (dark, light) => (p, n) => mixC(dark, light, 0.5 + 0.5 * n.y + (rnd() - 0.5) * 0.25);
   const blob = (r, d, x, y, z, sy, dark, light, a = 0.35) => facet(at(jit(new THREE.IcosahedronGeometry(r, d), a, a * 0.8).scale(1, sy, 1), x, y, z), leafy(dark, light), 0.14);
   const out = {};
   // Laubbaum: Hauptkrone + zwei Nebenkronen, kleiner Ast
   out.oak = merge([trunk(4.4, 0.42, 0x5a4330), box(0.25, 0.25, 2.2, 0.9, 3.6, 0, 0x5a4330, 0.6, 0.1),
-    blob(3.2, 1, 0, 6.9, 0, 0.85, 0x2b4a1d, 0x6c9a3d), blob(2.2, 0, 1.9, 7.4, 0.9, 0.85, 0x2f521f, 0x76a443), blob(2.1, 0, -1.7, 7.0, -1.0, 0.85, 0x2b4a1d, 0x6a983c)]);
+    blob(3.2, D1, 0, 6.9, 0, 0.85, 0x2b4a1d, 0x6c9a3d), blob(2.2, 0, 1.9, 7.4, 0.9, 0.85, 0x2f521f, 0x76a443), blob(2.1, 0, -1.7, 7.0, -1.0, 0.85, 0x2b4a1d, 0x6a983c)]);
   // runder Laubbaum (etwas gelblicher)
-  out.oak2 = merge([trunk(3.8, 0.38, 0x5e4632), blob(3.4, 1, 0, 6.6, 0, 0.92, 0x3a521d, 0x8aa645), blob(1.8, 0, 1.2, 8.8, -0.6, 0.9, 0x3d5720, 0x92ad4c)]);
+  out.oak2 = merge([trunk(3.8, 0.38, 0x5e4632), blob(3.4, D1, 0, 6.6, 0, 0.92, 0x3a521d, 0x8aa645), blob(1.8, 0, 1.2, 8.8, -0.6, 0.9, 0x3d5720, 0x92ad4c)]);
   // Pappel: schmal und hoch
-  out.poplar = merge([trunk(2.6, 0.3, 0x6b5a44), blob(1.8, 1, 0, 7.8, 0, 2.7, 0x2e4d1f, 0x6f9b3c, 0.25)]);
+  out.poplar = merge([trunk(2.6, 0.3, 0x6b5a44), blob(1.8, D1, 0, 7.8, 0, 2.7, 0x2e4d1f, 0x6f9b3c, 0.25)]);
   // Waldkiefer: hoher Stamm, flache Schirmkrone
   out.pine = merge([trunk(9, 0.32, 0x8a5536), blob(2.6, 0, 0.3, 9.6, 0, 0.5, 0x1f3a1b, 0x4b6c31), blob(1.9, 0, -1.1, 8.6, 0.7, 0.5, 0x1f3a1b, 0x48682f)]);
   // Fichte: gestufte Kegel
   const firTiers = (snow) => {
     const l = [trunk(2.6, 0.3, 0x3f2e22)];
-    for (let i = 0; i < 4; i++) {
-      const r = 2.7 - i * 0.55, h = 3.6 - i * 0.3, y = 3.0 + i * 2.15;
-      const g = jit(new THREE.ConeGeometry(r, h, 7), 0.16, 0.05); g.rotateY(rnd() * 3); g.translate(0, y, 0);
+    const tiers = lite ? 3 : 4;
+    for (let i = 0; i < tiers; i++) {
+      const r = 2.7 - i * (lite ? 0.75 : 0.55), h = 3.6 - i * 0.3, y = 3.0 + i * (lite ? 2.8 : 2.15);
+      const g = jit(new THREE.ConeGeometry(r, h, lite ? 6 : 7), 0.16, 0.05); g.rotateY(rnd() * 3); g.translate(0, y, 0);
       l.push(facet(g, (p, n) => (snow && n.y > 0.3 && rnd() < 0.85 ? C(0xe6edf2) : mixC(0x15301a, 0x3b6136, 0.35 + 0.5 * n.y + (p.y - y) * 0.08)), 0.12));
     }
     return merge(l);
@@ -135,11 +157,12 @@ export function treeGeos() {
       x += Math.sin(tilt) * 2.35; y += Math.cos(tilt) * 2.35;
     }
     const top = new THREE.Vector3(x, y, 0);
-    for (let k = 0; k < 7; k++) {
-      const ang = (k / 7) * Math.PI * 2 + rnd() * 0.3, len = 5.2 + rnd() * 1.2, lift = 0.5 + rnd() * 0.5;
+    const nf = lite ? 5 : 7, ns = lite ? 2 : 3;
+    for (let k = 0; k < nf; k++) {
+      const ang = (k / nf) * Math.PI * 2 + rnd() * 0.3, len = 5.2 + rnd() * 1.2, lift = 0.5 + rnd() * 0.5;
       const pts = [], pos = [];
-      for (let j = 0; j <= 3; j++) { const t = j / 3; pts.push([t * len, lift * Math.sin(t * Math.PI * 0.9) * 1.6 - t * t * 2.6, Math.sin(t * Math.PI) * 0.85 * (1 - t * 0.3)]); }
-      for (let j = 0; j < 3; j++) {
+      for (let j = 0; j <= ns; j++) { const t = j / ns; pts.push([t * len, lift * Math.sin(t * Math.PI * 0.9) * 1.6 - t * t * 2.6, Math.sin(t * Math.PI) * 0.85 * (1 - t * 0.3)]); }
+      for (let j = 0; j < ns; j++) {
         const [x0, y0, w0] = pts[j], [x1, y1, w1] = pts[j + 1];
         const fold = 0.25;
         const S0 = [x0, y0, 0], S1 = [x1, y1, 0], L0 = [x0, y0 - fold * w0, w0], L1 = [x1, y1 - fold * w1, w1], R0 = [x0, y0 - fold * w0, -w0], R1 = [x1, y1 - fold * w1, -w1];
@@ -152,13 +175,13 @@ export function treeGeos() {
       g.rotateY(ang); g.translate(top.x, top.y, top.z);
       l.push(facet(g, (p, n) => mixC(0x2e5a1c, 0x86ab3c, 0.3 + 0.5 * Math.abs(n.y) + (p.y - top.y) * 0.1), 0.12));
     }
-    for (let k = 0; k < 3; k++) l.push(facet(at(new THREE.IcosahedronGeometry(0.42, 0), top.x + Math.cos(k * 2.1) * 0.4, top.y - 0.5, Math.sin(k * 2.1) * 0.4), 0x5a4020, 0.1));
+    for (let k = 0; k < (lite ? 0 : 3); k++) l.push(facet(at(new THREE.IcosahedronGeometry(0.42, 0), top.x + Math.cos(k * 2.1) * 0.4, top.y - 0.5, Math.sin(k * 2.1) * 0.4), 0x5a4020, 0.1));
     out.palm = merge(l);
   }
   // Urwaldriese: Brettwurzeln, breite flache Krone
   out.jungle = merge([trunk(8, 0.45, 0x52412e),
     box(0.15, 2.2, 1.6, 0.6, 1.1, 0, 0x52412e, 0), box(0.15, 2.0, 1.4, -0.5, 1.0, 0.3, 0x52412e, 2.1), box(0.15, 1.8, 1.4, 0, 0.9, -0.6, 0x52412e, 4.2),
-    blob(4.6, 1, 0, 9.4, 0, 0.45, 0x163a14, 0x3f7429), blob(3.0, 0, 2.6, 7.6, 1.6, 0.55, 0x1a4417, 0x4a7f2e), blob(2.8, 0, -2.4, 8.2, -1.3, 0.55, 0x1a4417, 0x467a2b)]);
+    blob(4.6, D1, 0, 9.4, 0, 0.45, 0x163a14, 0x3f7429), blob(3.0, 0, 2.6, 7.6, 1.6, 0.55, 0x1a4417, 0x4a7f2e), blob(2.8, 0, -2.4, 8.2, -1.3, 0.55, 0x1a4417, 0x467a2b)]);
   // Busch
   out.bush = merge([blob(1.6, 0, 0, 0.9, 0, 0.7, 0x2d4a1e, 0x6a8f3c, 0.4), blob(1.1, 0, 1.0, 0.7, 0.5, 0.75, 0x31501f, 0x6f963f, 0.4)]);
   return out;
@@ -176,8 +199,9 @@ export function rockGeos() {
 
 // ------------------------------------------------------------------ Gebäude
 const GLASS = 0x2a3542, WHITE = 0xece8de;
-export function buildingGeos() {
+export function buildingGeos(lite = false) {
   seed = 99;
+  LITE = lite;
   const g = {};
   // --- Kanalküste
   const cottage = (w, h, d, wall, roofCol, opt = {}) => {
@@ -302,6 +326,7 @@ export function buildingGeos() {
     const pb = back.attributes.position.array; for (let i = 0; i < pb.length; i += 9) for (let k = 0; k < 3; k++) { const t = pb[i + 3 + k]; pb[i + 3 + k] = pb[i + 6 + k]; pb[i + 6 + k] = t; }
     g.radarDish = merge([dd, back, box(0.3, 0.3, 2.2, 0, 0, 1.6, 0x3a3a3a, 0, 0), cyl(0.4, 0.4, 1.2, 6, 0, -0.8, 0, 0x4a4a4a, 0)]);
   }
+  LITE = false;
   return g;
 }
 

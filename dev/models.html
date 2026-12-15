@@ -27,7 +27,7 @@ sun.shadow.camera.left = -10; sun.shadow.camera.right = 10; sun.shadow.camera.to
 scene.add(sun);
 let m;
 try {
-  m = new AircraftModel(type, team);
+  m = new AircraftModel(type, team, { detail: +(params.get('d') || 1) });
   scene.add(m.root);
   const thr = parseFloat(params.get('thr') ?? '1.1');
   for (let i = 0; i < 30; i++) m.animate({ pitch: 0.6, roll: 0.5, yaw: 0.4, throttle: thr }, 0.1, thr, { airbrake: params.has('ab'), look: params.has('look') ? new THREE.Vector3(-30, 8, -5) : null, aoa: 0.3 });

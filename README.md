@@ -42,7 +42,20 @@ Die Modelle haben bewegliche Querruder, Höhen- und Seitenruder bzw. Canards, dr
 
 **Low-Poly-Objekte:** Bäume, Büsche, Felsen, Gebäude, Boote und Anlagen sind facettierte Low-Poly-Modelle mit flacher Schattierung. Sie werden im Code erzeugt und instanziert gezeichnet, also mit einem Draw-Call pro Objektart. Bäume wiegen sich leicht im Wind.
 
-**Grafik:** Das Gelände nutzt kleine, kachelbare 256-px-Texturen (Gras, Fels, Sand, Schnee), die beim Start im Browser erzeugt und je nach Hangneigung und Höhe gemischt werden. Fels wird dreiachsig projiziert, damit steile Wände nicht verzerrt aussehen. Wolken werfen Schatten an genau der Stelle, wo sie am Himmel stehen. Das Wasser färbt sich nach der Tiefe (Lagune, Riff, offene See), hat Uferschaum und Brandung und gegeneinander laufende Wellen. Bäume und Häuser sind instanziert, damit auch große Mengen flüssig laufen. Die Grafikstufe (Niedrig/Mittel/Hoch) regelt Detailtexturen, Schatten, Baumanzahl und Auflösung.
+**Grafik:** Das Gelände nutzt kleine, kachelbare Texturen (Gras, Fels, Sand, Schnee) mit 64 oder 128 px, die beim Start im Browser erzeugt und je nach Hangneigung und Höhe gemischt werden. Wolken werfen Schatten an genau der Stelle, wo sie am Himmel stehen. Das Wasser färbt sich nach der Tiefe (Lagune, Riff, offene See) und hat Uferschaum und Brandung. Bäume und Häuser sind instanziert und werden jenseits der Sichtweite ausgeblendet.
+
+**Grafikstufen:**
+
+| | Niedrig | Mittel (Standard) | Hoch |
+|---|---|---|---|
+| Gelände-Shader | einfach, ohne Detailtexturen | einfach, Detailtexturen in der Nähe | aufwendig (PBR, Fels dreiachsig projiziert, Relief) |
+| Texturen | 64 px | 128 px | 128 px |
+| Bäume | 1 500, bis 3 km | 4 000, bis 4,5 km | 9 000, bis 8 km |
+| Schatten | keine | nur an Flugzeugen | Flugzeuge und Gelände |
+| Flugzeugmodelle | grob | mittel | voll |
+| Kantenglättung | aus | an | an |
+
+Entfernte Flugzeuge werden ohne Kleinteile gezeichnet. Unter **Pause** lassen sich zwei Optionen einstellen: **Auflösung automatisch anpassen** (Standard: an) senkt die Renderauflösung schrittweise, sobald die Bildrate unter etwa 42 FPS fällt, und hebt sie wieder an, wenn es flüssig läuft. **Bildrate anzeigen** blendet oben links FPS und Auflösung ein. Ruckelt es auf einem schwachen Rechner trotzdem, hilft die Stufe **Niedrig**.
 
 ### Flugmodell (Arcade)
 Das Flugmodell ist auf direktes, ruhiges Arcade-Fliegen ausgelegt, behält aber die Leistungsunterschiede der Flugzeuge:

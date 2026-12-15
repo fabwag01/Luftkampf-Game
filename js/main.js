@@ -19,12 +19,20 @@ const BARS = { speed: 'Geschwindigkeit', agility: 'Wendigkeit', fire: 'Feuerkraf
 class App {
   constructor() {
     this.canvas = $('gl');
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+    this.loadSettings();
+    // Kantenglättung kostet viel Füllrate: nur ab Grafikstufe Mittel (wirkt ab dem nächsten Laden der Seite)
+    const q0 = QUALITY[this.s.quality] ?? QUALITY.medium;
+    // Logarithmischer Tiefenpuffer nur auf Hoch: er verhindert das frühe Verwerfen verdeckter Pixel
+    // (teuer bei Hügeln/Bäumen). Sonst normaler Tiefenpuffer mit angepasster Nahebene.
+    this.logDepth = !!q0.rich;
+    this.aa = !!q0.aa;
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: q0.aa, logarithmicDepthBuffer: this.logDepth, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.camera = new THREE.PerspectiveCamera(70, 1, 0.3, 90000);
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.dyn = { acc: 0, n: 0, good: 0, fpsAcc: 0, fpsN: 0 };
+    this.camera = new THREE.PerspectiveCamera(70, 1, this.logDepth ? 0.3 : 1.5, this.logDepth ? 90000 : 60000);
     this.hud = new Hud($('hud'));
     this.audio = new GameAudio();
     this.state = 'menu';
@@ -40,7 +48,6 @@ class App {
     this.shake = 0;
     this.camMode = 0;
     this.orbit = 0;
-    this.loadSettings();
     // frei belegbare Tasten (im Browser gespeichert)
     this.kb = new KeyBindings();
     this.kbUI = new KeyBindUI(this.kb, $('keysScreen'));
@@ -77,7 +84,7 @@ class App {
 
   // ------------------------------------------------------------------ Einstellungen
   loadSettings() {
-    const def = { name: '', era: 'ww2', map: 'kanal', plane: { ww2: 'spitfire', jet: 'falke' }, team: 'blue', diff: 'normal', bots: 4, score: 20, time: 10, quality: 'medium', ctrl: 'mouse', lead: true, vol: 70, sens: 100, invert: false };
+    const def = { name: '', era: 'ww2', map: 'kanal', plane: { ww2: 'spitfire', jet: 'falke' }, team: 'blue', diff: 'normal', bots: 4, score: 20, time: 10, quality: 'medium', ctrl: 'mouse', lead: true, vol: 70, sens: 100, invert: false, autoRes: true, fps: false };
     try { this.s = { ...def, ...JSON.parse(localStorage.getItem('luftkampf.settings') || '{}') }; } catch { this.s = def; }
     this.s.plane = { ...def.plane, ...this.s.plane };
   }
@@ -100,7 +107,7 @@ class App {
     sc.environment = pm.fromScene(env, 0.03).texture;
     sc.add(new THREE.HemisphereLight(0xbcd0ff, 0x3a3020, 1.0));
     const key = new THREE.DirectionalLight(0xffe2b8, 3.2); key.position.set(-6, 8, -4); key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
     sc.add(key);
     const rim = new THREE.DirectionalLight(0x8ab8ff, 1.6); rim.position.set(6, 3, 8); sc.add(rim);
@@ -155,11 +162,20 @@ class App {
     bind('scoreSel', 'score', Number);
     bind('timeSel', 'time', Number);
     bind('qualSel', 'quality');
+    // Kantenglättung und Tiefenpuffer werden beim Erzeugen des Renderers festgelegt: bei Bedarf neu laden
+    $('qualSel').addEventListener('change', () => {
+      const q = QUALITY[this.s.quality] ?? QUALITY.medium;
+      if (this.state === 'menu' && (!!q.rich !== this.logDepth || !!q.aa !== this.aa)) { this.saveSettings(); location.reload(); }
+    });
     bind('ctrlSel', 'ctrl');
     bind('leadChk', 'lead');
     bind('volSel', 'vol', Number, 'input');
     bind('sensSel', 'sens', Number, 'input');
     bind('invertChk', 'invert');
+    bind('autoResChk', 'autoRes');
+    bind('fpsChk', 'fps');
+    $('autoResChk').addEventListener('change', () => this.resize());
+    $('fpsChk').addEventListener('change', () => $('fpsBox').classList.toggle('hidden', !this.s.fps || !this.game));
     $('volSel').addEventListener('input', () => this.audio.setVolume(this.s.vol / 100));
     $('teamSel').addEventListener('change', () => this.setPreviewPlane(this.s.plane[this.s.era]));
     $('btnKeys').onclick = () => this.kbUI.open();
@@ -322,6 +338,7 @@ class App {
     this.game.mouseAim = this.s.ctrl === 'mouse';
     this.camMode = 0;
     this.resize();
+    $('fpsBox').classList.toggle('hidden', !this.s.fps);
     this.requestLock();
   }
 
@@ -401,7 +418,7 @@ class App {
   quitToMenu() {
     if (this.game) { this.game.dispose(); this.game = null; }
     this.state = 'menu';
-    for (const id of ['pause', 'end', 'hangar', 'loading', 'clickHint']) $(id).classList.add('hidden');
+    for (const id of ['pause', 'end', 'hangar', 'loading', 'clickHint', 'fpsBox']) $(id).classList.add('hidden');
     $('roomBox').classList.add('hidden');
     $('menu').classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
@@ -569,6 +586,9 @@ class App {
   // ------------------------------------------------------------------ Kamera
   updateCamera(dt) {
     const g = this.game, me = g.me, cam = this.camera;
+    // ohne logarithmischen Tiefenpuffer: Nahebene so weit wie möglich (Genauigkeit in der Ferne)
+    const wantNear = this.logDepth ? 0.3 : this.camMode === 1 ? 0.5 : 1.5;
+    if (cam.near !== wantNear) { cam.near = wantNear; cam.updateProjectionMatrix(); }
     const jet = g.era === 'jet';
     if (me && (me.alive && !me.dying)) {
       const L = me.model.info.length;
@@ -633,9 +653,35 @@ class App {
     const pr = Math.min(window.devicePixelRatio || 1, this.quality.pixel);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
+    this.dyn.acc = 0; this.dyn.n = 0; this.dyn.good = 0;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.pCam.aspect = w / h; this.pCam.updateProjectionMatrix();
-    this.hud.resize(w, h, Math.min(window.devicePixelRatio || 1, 2));
+    this.hud.resize(w, h, Math.min(window.devicePixelRatio || 1, 1.5));
+  }
+
+  // Dynamische Auflösung: fällt die Bildrate unter ~42 FPS, wird die Renderauflösung schrittweise
+  // gesenkt (bis zur Untergrenze der Grafikstufe); läuft es wieder flüssig, steigt sie langsam an
+  adaptResolution(raw) {
+    const d = this.dyn;
+    if (!(raw > 0) || raw > 0.25) return;
+    d.fpsAcc += raw; d.fpsN++;
+    if (d.fpsAcc >= 0.5) {
+      if (this.s.fps) $('fpsBox').textContent = `${Math.round(d.fpsN / d.fpsAcc)} FPS · Auflösung ${Math.round(this.renderer.getPixelRatio() / Math.min(window.devicePixelRatio || 1, this.quality.pixel) * 100)} %`;
+      d.fpsAcc = 0; d.fpsN = 0;
+    }
+    if (!this.s.autoRes) return;
+    d.acc += raw; d.n++;
+    if (d.acc < 1) return;
+    const avg = d.acc / d.n;
+    d.acc = 0; d.n = 0;
+    const base = Math.min(window.devicePixelRatio || 1, this.quality.pixel);
+    const min = Math.min(base, this.quality.minPixel);
+    const cur = this.renderer.getPixelRatio();
+    let pr = cur;
+    if (avg > 1 / 42) { pr = Math.max(min, cur - 0.1); d.good = 0; }
+    else if (avg < 1 / 56) { if (++d.good >= 3) { pr = Math.min(base, cur + 0.05); d.good = 0; } }
+    else d.good = 0;
+    if (Math.abs(pr - cur) > 0.001) { this.renderer.setPixelRatio(pr); this.renderer.setSize(window.innerWidth, window.innerHeight, false); }
   }
 
   loop(t) {
@@ -643,11 +689,13 @@ class App {
     let dt = (t - this.last) / 1000;
     this.last = t;
     if (!(dt > 0)) dt = 0.016;
+    const raw = dt;
     dt = Math.min(dt, 0.05);
     if (this.state === 'menu' || !this.game) {
       this.renderMenu(dt);
       return;
     }
+    this.adaptResolution(raw);
     const g = this.game;
     const frozen = this.state === 'pause' && g.mode === 'solo';
     if (!frozen) {
@@ -657,6 +705,8 @@ class App {
     $('clickHint').classList.toggle('hidden', !(this.state === 'play' && !document.pointerLockElement && $('hangar').classList.contains('hidden') && $('end').classList.contains('hidden')));
     this.updateCamera(dt);
     const cam = this.camera;
+    // entfernte Flugzeuge ohne Kleinteile zeichnen (spart viele Draw-Calls)
+    for (const e of g.aliveList) if (e !== g.me && e.model) e.model.setFar(e.pos.distanceToSquared(cam.position) > 450 * 450);
     g.world.update(frozen ? 0 : dt, cam.position, g.fx, g.me?.alive ? g.me.pos : cam.position);
     if (!frozen) g.fx.update(dt, cam.position, (x, z) => g.world.ground(x, z));
     // Ton

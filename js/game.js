@@ -42,7 +42,7 @@ export class Entity {
     this.maxHp = this.stats.hp;
     this.hp = this.hp ?? this.maxHp;
     if (this.model) this.game.world.scene.remove(this.model.root);
-    this.model = new AircraftModel(type, this.team);
+    this.model = new AircraftModel(type, this.team, { detail: this.game.app?.quality?.modelDetail ?? 1 });
     this.model.root.visible = this.alive;
     this.game.world.scene.add(this.model.root);
     this.hitR = this.model.info.hitR * 0.8;

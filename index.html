@@ -78,7 +78,7 @@
         <label class="field"><span>Zeitlimit</span>
           <select id="timeSel"><option value="5">5 Min.</option><option value="10" selected>10 Min.</option><option value="15">15 Min.</option><option value="20">20 Min.</option></select></label>
         <label class="field"><span>Grafik</span>
-          <select id="qualSel"><option value="low">Niedrig</option><option value="medium" selected>Mittel</option><option value="high">Hoch</option></select></label>
+          <select id="qualSel"><option value="low">Niedrig (schwache Rechner)</option><option value="medium" selected>Mittel</option><option value="high">Hoch (starke Grafikkarte)</option></select></label>
       </div>
       <div class="row ctrl-row">
         <label class="field"><span>Steuerung</span>
@@ -137,6 +137,8 @@
     <label class="field"><span>Lautstärke</span><input type="range" id="volSel" min="0" max="100" value="70"></label>
     <label class="field"><span>Maus-Empfindlichkeit</span><input type="range" id="sensSel" min="20" max="250" value="100"></label>
     <label class="check"><input type="checkbox" id="invertChk"> Maus-Y invertieren</label>
+    <label class="check"><input type="checkbox" id="autoResChk"> Auflösung automatisch anpassen (bei Rucklern)</label>
+    <label class="check"><input type="checkbox" id="fpsChk"> Bildrate anzeigen</label>
     <button id="btnKeysPause" class="btn" type="button">Tastenbelegung …</button>
     <div class="actions">
       <button id="btnResume" class="btn primary big">Weiterfliegen</button>
@@ -172,6 +174,7 @@
   </div>
 </div>
 
+<div id="fpsBox" class="fps hidden"></div>
 <div id="clickHint" class="hint hidden">Klicken, um die Maussteuerung zu aktivieren</div>
 <div id="toast" class="toast hidden"></div>
 
