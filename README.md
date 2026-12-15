@@ -76,7 +76,7 @@ Team Blau gegen Team Rot. Gewonnen hat, wer zuerst das Punkteziel erreicht oder 
 | **W / S** | Nase runter / hoch |
 | **A / D** | Rollen |
 | **Q / E** | Seitenruder |
-| **R / F** (oder Shift / Strg) | Gas mehr / weniger (Jets: über 100 % = Nachbrenner) |
+| **R** oder **Umschalt links** / **F** | Gas mehr / weniger (Jets: über 100 % = Nachbrenner) |
 | **Leertaste / linke Maustaste** | Bordwaffen |
 | **Rechte Maustaste / V** | Rakete abfeuern (Jets) |
 | **1 / 2 / 3**, Mausrad | Kanone / IR-Rakete / Radar-Rakete |
@@ -86,6 +86,8 @@ Team Blau gegen Team Rot. Gewonnen hat, wer zuerst das Punkteziel erreicht oder 
 | **Tab** | Punktestand |
 | **M** | Ton an/aus |
 | **Esc** | Pause, Raumlink, Einstellungen |
+
+Alle Aktionen außer Zielen mit der Maus, Waffenwechsel per Mausrad und Esc lassen sich unter **Tastenbelegung …** im Hauptmenü oder im Pausenmenü frei belegen. Jede Aktion hat zwei Plätze, auch Maustasten (links, rechts, Mitte, Seitentasten) sind möglich. Die Belegung wird im Browser gespeichert. Mit „Standard wiederherstellen“ kommt die obige Belegung zurück.
 
 ---
 

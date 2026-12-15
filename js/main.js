@@ -10,6 +10,7 @@ import { MAP_IDS, getMap, mapPreview } from './world/maps.js';
 import { QUALITY } from './world/world.js';
 import { steerToward } from './sim/flight.js';
 import { clamp, roomCode, DEG } from './util.js';
+import { KeyBindings, KeyBindUI, helpHTML } from './ui/keybinds.js';
 
 const $ = (id) => document.getElementById(id);
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Quaternion();
@@ -29,7 +30,7 @@ class App {
     this.state = 'menu';
     this.game = null;
     this.keys = new Set();
-    this.mouse = { left: false, right: false, dx: 0, dy: 0 };
+    this.mouse = { dx: 0, dy: 0 };
     this.aim = { yaw: 0, pitch: 0, dir: new THREE.Vector3(0, 0, -1) };
     this.stick = { x: 0, y: 0 };
     this.camPos = new THREE.Vector3();
@@ -40,6 +41,11 @@ class App {
     this.camMode = 0;
     this.orbit = 0;
     this.loadSettings();
+    // frei belegbare Tasten (im Browser gespeichert)
+    this.kb = new KeyBindings();
+    this.kbUI = new KeyBindUI(this.kb, $('keysScreen'));
+    this.kb.onChange = () => { $('helpKeys').innerHTML = helpHTML(this.kb); };
+    this.kb.onChange();
     this.quality = QUALITY[this.s.quality] ?? QUALITY.medium;
     this.buildPreview();
     this.bindUI();
@@ -59,7 +65,7 @@ class App {
           const dt = Math.min(0.1, (now - this.bgLast) / 1000);
           this.bgLast = now;
           if (!this.game) return;
-          this.keys.clear(); this.mouse.left = false;
+          this.keys.clear();
           this.applyInput(dt);
           this.game.update(dt);
         }, 50);
@@ -156,6 +162,11 @@ class App {
     bind('invertChk', 'invert');
     $('volSel').addEventListener('input', () => this.audio.setVolume(this.s.vol / 100));
     $('teamSel').addEventListener('change', () => this.setPreviewPlane(this.s.plane[this.s.era]));
+    $('btnKeys').onclick = () => this.kbUI.open();
+    $('btnKeysPause').onclick = () => {
+      $('pause').classList.add('hidden');
+      this.kbUI.open(() => { if (this.state === 'pause') $('pause').classList.remove('hidden'); });
+    };
     $('btnSolo').onclick = () => this.startSolo();
     $('btnHost').onclick = () => this.startHost();
     $('btnJoin').onclick = () => this.startJoin($('joinCode').value.trim().toUpperCase());
@@ -402,6 +413,7 @@ class App {
   pause() {
     if (this.state !== 'play') return;
     this.state = 'pause';
+    if (document.pointerLockElement) document.exitPointerLock?.();
     $('pause').classList.remove('hidden');
   }
   resume() {
@@ -418,40 +430,56 @@ class App {
 
   // ------------------------------------------------------------------ Eingabe
   bindInput() {
-    window.addEventListener('keydown', (e) => {
-      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-      if (this.state === 'menu') return;
-      if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-      if (e.repeat) return;
-      this.keys.add(e.code);
+    // Tasten und Maustasten landen als Code im selben Set ("KeyW", "Space", "Mouse0" …);
+    // welche Aktion daran hängt, entscheidet die Tastenbelegung
+    const press = (code) => {
       const g = this.game;
       if (!g) return;
-      switch (e.code) {
-        case 'Escape': if (this.state === 'play') { if (!document.pointerLockElement) this.pause(); } else if (this.state === 'pause') this.resume(); break;
-        case 'Tab': g.showScores = true; break;
-        case 'KeyC': this.camMode = (this.camMode + 1) % 3; g.me?.model.setCockpit(this.camMode === 1); break;
-        case 'KeyM': this.audio.setMuted(!this.audio.muted); this.toast(this.audio.muted ? 'Ton aus' : 'Ton an', 1000); break;
-        case 'Digit1': g.selWeapon = 'gun'; break;
-        case 'Digit2': if (g.era === 'jet') g.selWeapon = 'ir'; break;
-        case 'Digit3': if (g.era === 'jet') g.selWeapon = 'rdr'; break;
-        case 'KeyX': if (g.me?.alive && !g.me.dying) g.me.dropFlares = true; break;
-        case 'KeyV': this.fireMissile(); break;
-        case 'Enter': if (!$('hangar').classList.contains('hidden')) this.hangarGo(); break;
-        default: break;
+      for (const a of this.kb.actionsFor(code)) {
+        switch (a) {
+          case 'scores': g.showScores = true; break;
+          case 'camera': this.camMode = (this.camMode + 1) % 3; g.me?.model.setCockpit(this.camMode === 1); break;
+          case 'mute': this.audio.setMuted(!this.audio.muted); this.toast(this.audio.muted ? 'Ton aus' : 'Ton an', 1000); break;
+          case 'weaponGun': g.selWeapon = 'gun'; break;
+          case 'weaponIR': if (g.era === 'jet') g.selWeapon = 'ir'; break;
+          case 'weaponRdr': if (g.era === 'jet') g.selWeapon = 'rdr'; break;
+          case 'flares': if (g.me?.alive && !g.me.dying) g.me.dropFlares = true; break;
+          case 'missile': this.fireMissile(); break;
+          default: break;
+        }
       }
+    };
+    const release = (code) => {
+      this.keys.delete(code);
+      if (this.game && this.kb.actionsFor(code).includes('scores') && !this.kb.isDown('scores', this.keys)) this.game.showScores = false;
+    };
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+      if (this.state === 'menu' || this.kbUI.isOpen()) return;
+      // belegte Tasten sollen nichts im Browser auslösen (Scrollen, Fokuswechsel, Schnellsuche …)
+      if (e.code !== 'Escape' && (this.kb.isBound(e.code) || e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab')) e.preventDefault();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      if (!this.game) return;
+      if (e.code === 'Escape') { if (this.state === 'play') { if (!document.pointerLockElement) this.pause(); } else if (this.state === 'pause') this.resume(); return; }
+      if (e.code === 'Enter' && !$('hangar').classList.contains('hidden')) { this.hangarGo(); return; }
+      if (this.state === 'play') press(e.code);
     });
-    window.addEventListener('keyup', (e) => {
-      this.keys.delete(e.code);
-      if (e.code === 'Tab' && this.game) this.game.showScores = false;
-    });
-    window.addEventListener('blur', () => { this.keys.clear(); this.mouse.left = this.mouse.right = false; });
+    window.addEventListener('keyup', (e) => release(e.code));
+    window.addEventListener('blur', () => { this.keys.clear(); if (this.game) this.game.showScores = false; });
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.state !== 'play') return;
       if (!document.pointerLockElement && $('hangar').classList.contains('hidden')) { this.requestLock(); return; }
-      if (e.button === 0) this.mouse.left = true;
-      if (e.button === 2) { this.mouse.right = true; this.fireMissile(); }
+      if (e.button === 1) e.preventDefault(); // Mittelklick: kein Auto-Scrollen
+      const code = 'Mouse' + e.button;
+      this.keys.add(code);
+      press(code);
     });
-    window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouse.left = false; if (e.button === 2) this.mouse.right = false; });
+    window.addEventListener('mouseup', (e) => {
+      // Maustasten 4/5 lösen sonst im Browser "Zurück/Vor" aus
+      if (this.state === 'play' && (e.button === 3 || e.button === 4)) e.preventDefault();
+      release('Mouse' + e.button);
+    });
     this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== this.canvas) return;
@@ -494,14 +522,14 @@ class App {
       if (me && me.alive && !me.dying) { me.firing = false; if (this.state !== 'play') { me.ctl.pitch = 0; me.ctl.roll = 0; me.ctl.yaw = 0; } }
       return;
     }
-    const k = this.keys;
-    const kp = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
-    const kr = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
-    const ky = (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
+    const k = this.keys, down = (a) => this.kb.isDown(a, k);
+    const kp = down('pitchUp') - down('pitchDown');
+    const kr = down('rollRight') - down('rollLeft');
+    const ky = down('yawRight') - down('yawLeft');
     // Gas
     const maxT = me.stats.maxThr;
-    if (k.has('KeyR') || k.has('ShiftLeft')) me.ctl.throttle = Math.min(maxT, me.ctl.throttle + dt * 0.6);
-    if (k.has('KeyF') || k.has('ControlLeft')) me.ctl.throttle = Math.max(0, me.ctl.throttle - dt * 0.6);
+    if (down('throttleUp')) me.ctl.throttle = Math.min(maxT, me.ctl.throttle + dt * 0.6);
+    if (down('throttleDown')) me.ctl.throttle = Math.max(0, me.ctl.throttle - dt * 0.6);
     let pitch, roll, yaw, direct = false;
     _v.set(0, 0, -1).applyQuaternion(me.quat);
     if (g.mouseAim) {
@@ -534,8 +562,8 @@ class App {
     me.ctl.pitch += (clamp(pitch, -1, 1) - me.ctl.pitch) * sm;
     me.ctl.roll += (clamp(roll, -1, 1) - me.ctl.roll) * sm;
     me.ctl.yaw += (clamp(yaw, -1, 1) - me.ctl.yaw) * sm;
-    me.firing = (k.has('Space') || this.mouse.left) && me.bo < 1;
-    me.airbrake = k.has('KeyB') || (me.ctl.throttle < 0.02 && me.era === 'jet');
+    me.firing = !!down('fire') && me.bo < 1;
+    me.airbrake = !!down('airbrake') || (me.ctl.throttle < 0.02 && me.era === 'jet');
   }
 
   // ------------------------------------------------------------------ Kamera

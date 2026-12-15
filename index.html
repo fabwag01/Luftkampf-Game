@@ -80,8 +80,11 @@
         <label class="field"><span>Grafik</span>
           <select id="qualSel"><option value="low">Niedrig</option><option value="medium" selected>Mittel</option><option value="high">Hoch</option></select></label>
       </div>
-      <label class="field"><span>Steuerung</span>
-        <select id="ctrlSel"><option value="mouse">Maus-Zielen (empfohlen)</option><option value="keys">Tastatur / Maus-Knüppel</option></select></label>
+      <div class="row ctrl-row">
+        <label class="field"><span>Steuerung</span>
+          <select id="ctrlSel"><option value="mouse">Maus-Zielen (empfohlen)</option><option value="keys">Tastatur / Maus-Knüppel</option></select></label>
+        <button id="btnKeys" class="btn keys-btn" type="button">Tastenbelegung …</button>
+      </div>
       <label class="check"><input type="checkbox" id="leadChk" checked> Vorhalte-Hilfe anzeigen</label>
       <div class="actions">
         <button id="btnSolo" class="btn primary big">Solo-Mission starten</button>
@@ -95,19 +98,7 @@
     </div>
     <div class="panel help">
       <div class="panel-title">Steuerung</div>
-      <div class="keys">
-        <div><kbd>Maus</kbd> zielen / lenken</div>
-        <div><kbd>W</kbd><kbd>S</kbd> Nase runter / hoch</div>
-        <div><kbd>A</kbd><kbd>D</kbd> rollen</div>
-        <div><kbd>Q</kbd><kbd>E</kbd> Seitenruder</div>
-        <div><kbd>R</kbd><kbd>F</kbd> Gas + / −</div>
-        <div><kbd>Leertaste</kbd> / <kbd>LMB</kbd> Bordwaffen</div>
-        <div><kbd>RMB</kbd> / <kbd>V</kbd> Rakete (Jets)</div>
-        <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wählen</div>
-        <div><kbd>X</kbd> Täuschkörper · <kbd>B</kbd> Luftbremse</div>
-        <div><kbd>C</kbd> Kamera · <kbd>Tab</kbd> Punkte</div>
-        <div><kbd>M</kbd> Ton · <kbd>Esc</kbd> Pause</div>
-      </div>
+      <div class="keys" id="helpKeys"></div>
     </div>
   </div>
   <footer class="foot">Three.js · PeerJS (WebRTC) · Alle Modelle prozedural erzeugt</footer>
@@ -146,9 +137,24 @@
     <label class="field"><span>Lautstärke</span><input type="range" id="volSel" min="0" max="100" value="70"></label>
     <label class="field"><span>Maus-Empfindlichkeit</span><input type="range" id="sensSel" min="20" max="250" value="100"></label>
     <label class="check"><input type="checkbox" id="invertChk"> Maus-Y invertieren</label>
+    <button id="btnKeysPause" class="btn" type="button">Tastenbelegung …</button>
     <div class="actions">
       <button id="btnResume" class="btn primary big">Weiterfliegen</button>
       <button id="btnQuit" class="btn ghost">Zum Hauptmenü</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============================== Tastenbelegung -->
+<div id="keysScreen" class="screen center hidden">
+  <div class="panel keys-panel">
+    <div class="panel-title">Tastenbelegung</div>
+    <p class="kb-hint">Auf einen Platz klicken und dann die gewünschte Taste oder Maustaste drücken. Jede Aktion hat zwei Plätze. Eine Taste, die schon belegt ist, wird dort entfernt. <b>Esc</b> bricht ab, <b>Rücktaste</b> leert den Platz.</p>
+    <div class="kb-list" id="kbList"></div>
+    <div class="status" id="kbStatus"></div>
+    <div class="row kb-actions">
+      <button id="kbReset" class="btn ghost" type="button">Standard wiederherstellen</button>
+      <button id="kbDone" class="btn primary" type="button">Fertig</button>
     </div>
   </div>
 </div>
