@@ -9,7 +9,7 @@ import { AircraftModel } from './models/index.js';
 import { AIRCRAFT, ERA_PLANES, ERA_INFO, GUNS, MISSILES, BOT_NAMES } from './config.js';
 import { clamp, rand, DEG } from './util.js';
 
-const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion();
+const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
 const TEAM_COL = { blue: '#5aa9ff', red: '#ff5a4f' };
 const r1 = (x) => Math.round(x * 10) / 10;
 const r3 = (x) => Math.round(x * 1000) / 1000;
@@ -28,7 +28,7 @@ export class Entity {
     this.rate = new THREE.Vector3();
     this.ctl = { pitch: 0, roll: 0, yaw: 0, throttle: 0.85 };
     this.alive = false; this.dying = false; this.respawnT = 0;
-    this.net = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), t: 0, has: false };
+    this.net = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), quat: new THREE.Quaternion(), pq: new THREE.Quaternion(), w: new THREE.Vector3(), t: 0, has: false };
     this.comp = { engine: 1, wingL: 1, wingR: 1, tail: 1 };
     this.bo = 0; this.ro = 0; // Blackout / Redout
     this.smokeT = 0;
@@ -85,6 +85,8 @@ export class Entity {
     this.model.root.position.copy(this.pos); this.model.root.quaternion.copy(this.quat);
     this.net.pos.copy(this.pos); this.net.vel.copy(this.vel); this.net.quat.copy(this.quat); this.net.has = false;
     initFlight(this);
+    this._pd = null; this._ffw?.set(0, 0, 0); this._rs = 0;
+    if (this.brain) this.brain.dirS = null;
   }
 
   get auth() { return this.isLocal || (this.isBot && this.game.isHost); }
@@ -503,8 +505,8 @@ export class Game {
     }
     stepFlight(e, dt);
     if (e === this.me) {
-      const tol = e.era === 'jet' ? 8.2 : 6.2;
-      if (e.gload > tol) e.bo += (e.gload - tol) * 0.22 * dt; else e.bo = Math.max(0, e.bo - dt * (e.bo > 1 ? 0.18 : 0.35));
+      const tol = e.era === 'jet' ? 8.6 : 7.0;
+      if (e.gload > tol) e.bo += (e.gload - tol) * 0.16 * dt; else e.bo = Math.max(0, e.bo - dt * (e.bo > 1 ? 0.18 : 0.35));
       if (e.gload < -2.5) e.ro += (-2.5 - e.gload) * 0.35 * dt; else e.ro = Math.max(0, e.ro - dt * 0.5);
       e.bo = Math.min(e.bo, 1.6); e.ro = Math.min(e.ro, 1.3);
     }
@@ -549,13 +551,19 @@ export class Game {
   updateRemote(e, dt) {
     const n = e.net;
     if (!n.has) { e.pos.addScaledVector(e.vel, dt); return; }
-    const age = Math.min(this.time - n.t, 0.6);
+    const age = Math.min(this.time - n.t, 0.4);
     _v.copy(n.pos).addScaledVector(n.vel, age);
+    // Koppelnavigation: mit eigener Geschwindigkeit weiterfliegen, Fehler sanft abbauen
+    e.vel.lerp(n.vel, 1 - Math.exp(-dt * 8));
+    e.pos.addScaledVector(e.vel, dt);
     const err = _v.distanceTo(e.pos);
     if (err > 250) e.pos.copy(_v);
-    else e.pos.lerp(_v, Math.min(1, dt * 10));
-    e.vel.lerp(n.vel, Math.min(1, dt * 8));
-    e.quat.slerp(n.quat, Math.min(1, dt * 12));
+    else e.pos.lerp(_v, 1 - Math.exp(-dt * 6));
+    // Lage: letzte Lage + geschätzte Drehrate × Alter
+    const wl = n.w.length();
+    _q.copy(n.quat);
+    if (wl > 1e-3) _q.premultiply(_q2.setFromAxisAngle(_w.copy(n.w).divideScalar(wl), wl * age));
+    e.quat.slerp(_q, 1 - Math.exp(-dt * 14));
     e.speed = e.vel.length();
     e.gload = 1;
     if (e.firing && !e.dying) this.weapons.fireGuns(e, dt, false);
@@ -572,7 +580,17 @@ export class Game {
 
   applyState(e, s) {
     const n = e.net;
+    const dtn = this.time - n.t;
+    n.pq.copy(n.quat);
     n.pos.set(s[1], s[2], s[3]); n.quat.set(s[4], s[5], s[6], s[7]).normalize(); n.vel.set(s[8], s[9], s[10]);
+    // Drehrate aus zwei Schnappschüssen schätzen (für glatte Vorhersage zwischen den Paketen)
+    if (n.has && dtn > 0.02 && dtn < 0.5) {
+      _q.copy(n.quat).multiply(_q2.copy(n.pq).invert());
+      if (_q.w < 0) { _q.x = -_q.x; _q.y = -_q.y; _q.z = -_q.z; _q.w = -_q.w; }
+      const ang = 2 * Math.acos(Math.min(1, _q.w)), sn = Math.sqrt(Math.max(1e-9, 1 - _q.w * _q.w));
+      _v.set(_q.x / sn, _q.y / sn, _q.z / sn).multiplyScalar(Math.min(ang / dtn, 5));
+      n.w.lerp(_v, 0.6);
+    } else n.w.set(0, 0, 0);
     n.t = this.time;
     if (!n.has) { e.pos.copy(n.pos); e.quat.copy(n.quat); e.vel.copy(n.vel); }
     n.has = true;

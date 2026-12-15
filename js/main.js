@@ -34,6 +34,8 @@ class App {
     this.stick = { x: 0, y: 0 };
     this.camPos = new THREE.Vector3();
     this.camQuat = new THREE.Quaternion();
+    this.camOff = new THREE.Vector3();   // Kamera-Versatz relativ zum Flugzeug (geglättet)
+    this.camDir = new THREE.Vector3(0, 0, -1);
     this.shake = 0;
     this.camMode = 0;
     this.orbit = 0;
@@ -319,6 +321,10 @@ class App {
     this.aim.pitch = Math.asin(clamp(_v.y, -1, 1));
     this.updateAimDir();
     this.camPos.copy(me.pos).addScaledVector(_v, -30).add(new THREE.Vector3(0, 6, 0));
+    this.camOff.copy(this.camPos).sub(me.pos);
+    this.camDir.copy(_v);
+    this.camQuat.copy(me.quat);
+    me._pd = null; if (me._ffw) me._ffw.set(0, 0, 0);
     this.game.selWeapon = 'gun';
     me.model.setCockpit(this.camMode === 1);
   }
@@ -496,7 +502,7 @@ class App {
     const maxT = me.stats.maxThr;
     if (k.has('KeyR') || k.has('ShiftLeft')) me.ctl.throttle = Math.min(maxT, me.ctl.throttle + dt * 0.6);
     if (k.has('KeyF') || k.has('ControlLeft')) me.ctl.throttle = Math.max(0, me.ctl.throttle - dt * 0.6);
-    let pitch, roll, yaw;
+    let pitch, roll, yaw, direct = false;
     _v.set(0, 0, -1).applyQuaternion(me.quat);
     if (g.mouseAim) {
       this.aim.yaw -= mdx * sens;
@@ -510,8 +516,9 @@ class App {
       this.updateAimDir();
       g.aimDir = this.aim.dir;
       const out = {};
-      steerToward(me, this.aim.dir, out, { pitchGain: 4.2, minPitch: -0.6 });
-      pitch = kp || out.pitch; roll = kr || out.roll; yaw = ky || out.yaw * 0.7;
+      steerToward(me, this.aim.dir, out, { minPitch: -1, dt });
+      pitch = kp || out.pitch; roll = kr || out.roll; yaw = ky || out.yaw;
+      direct = !kp && !kr && !ky;
     } else {
       this.stick.x = clamp(this.stick.x + mdx * sens * 2.2, -1, 1);
       this.stick.y = clamp(this.stick.y + mdy * sens * 2.2 * inv, -1, 1);
@@ -521,7 +528,9 @@ class App {
     }
     // Ohnmacht durch G-Belastung: der Pilot lässt den Knüppel los
     if (me.bo > 1) { pitch = Math.min(pitch, 0.1) * 0.3; roll *= 0.3; }
-    const sm = Math.min(1, dt * 14);
+    // Autopilot-Ausgaben sind bereits glatt (zusätzliche Glättung würde nur Verzögerung bringen),
+    // Tasten werden weich eingeblendet
+    const sm = direct ? 1 : 1 - Math.exp(-dt * 12);
     me.ctl.pitch += (clamp(pitch, -1, 1) - me.ctl.pitch) * sm;
     me.ctl.roll += (clamp(roll, -1, 1) - me.ctl.roll) * sm;
     me.ctl.yaw += (clamp(yaw, -1, 1) - me.ctl.yaw) * sm;
@@ -547,15 +556,18 @@ class App {
       } else {
         const dist = (jet ? 1.45 : 1.55) * L * (this.camMode === 2 ? 2.4 : 1);
         if (g.mouseAim) {
-          const dir = this.aim.dir;
-          const want = _w.copy(me.pos).addScaledVector(dir, -dist).add(_u.set(0, dist * 0.24, 0));
-          this.camPos.lerp(want, Math.min(1, dt * 18));
-          // Kamera darf nicht hinter das Flugzeug zurückfallen
-          cam.position.copy(this.camPos);
+          // Blickrichtung minimal geglättet (Maus kommt in Schritten), Versatz relativ zum Flugzeug geglättet:
+          // so ruckelt nichts, auch wenn das Flugzeug schnell ist oder die Bildrate schwankt
+          this.camDir.lerp(this.aim.dir, 1 - Math.exp(-dt * 30)).normalize();
+          const dir = this.camDir;
+          const want = _w.copy(dir).multiplyScalar(-dist).add(_u.set(0, dist * 0.24, 0));
+          this.camOff.lerp(want, 1 - Math.exp(-dt * 10));
+          cam.position.copy(me.pos).add(this.camOff);
+          this.camPos.copy(cam.position);
           cam.up.set(0, 1, 0);
           cam.lookAt(_w.copy(me.pos).addScaledVector(dir, dist * 4).add(_u.set(0, dist * 0.12, 0)));
         } else {
-          this.camQuat.slerp(me.quat, Math.min(1, dt * 5));
+          this.camQuat.slerp(me.quat, 1 - Math.exp(-dt * 6));
           const off = _w.set(0, dist * 0.26, dist).applyQuaternion(this.camQuat);
           cam.position.copy(me.pos).add(off);
           cam.up.set(0, 1, 0).applyQuaternion(this.camQuat);

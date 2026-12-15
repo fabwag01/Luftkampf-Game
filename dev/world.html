@@ -23,15 +23,36 @@ const px = +(P.get('x') ?? sp.x), pz = +(P.get('z') ?? sp.z);
 cam.position.set(px, alt, pz);
 const dx = +(P.get('dx') ?? sp.dx), dz = +(P.get('dz') ?? sp.dz);
 cam.lookAt(px + dx * 1000, alt - +(P.get('down') || 250), pz + dz * 1000);
-const plane = new AircraftModel(P.get('t') || 'spitfire', 'blue');
+if (P.get('tx')) { cam.lookAt(+P.get('tx'), +P.get('ty'), +P.get('tz')); if (P.get('fov')) { cam.fov = +P.get('fov'); cam.updateProjectionMatrix(); } }
+if (P.get('focus')) {
+  const [key, idx, dist, ang] = P.get('focus').split(':');
+  const it = w.props.items.get(key) || w.trees.items.get(key);
+  if (it) {
+    const e = it.list[Math.min(+idx || 0, it.list.length - 1)];
+    const d = +dist || 40, a = +(ang || 0.7);
+    cam.position.set(e[0] + Math.sin(a) * d, e[1] + d * 0.45, e[2] + Math.cos(a) * d);
+    const gh = w.ground(cam.position.x, cam.position.z) + 3; if (cam.position.y < gh) cam.position.y = gh;
+    cam.lookAt(e[0], e[1] + d * 0.08, e[2]);
+    console.log('focus', key, it.list.length, e.slice(0, 3).map(Math.round).join(','));
+  } else console.log('focus: unbekannt', key, [...w.props.items.keys()].join(','));
+}
+if (P.get('gondola') !== null && w.anim.gondolas.length) {
+  const g = w.anim.gondolas[0]; const p0 = g.pts[0], p1 = g.pts[g.pts.length - 1];
+  const mid = p0.clone().lerp(p1, +P.get('gondola') || 0.3);
+  cam.position.set(mid.x - 260, mid.y + 40, mid.z); cam.lookAt(mid);
+  console.log('cable', p0.toArray().map(Math.round), p1.toArray().map(Math.round));
+}
+const plane = new AircraftModel(P.get('t') && P.get('t') !== 'none' ? P.get('t') : 'spitfire', 'blue');
+plane.root.visible = P.get('t') !== 'none';
 const fw = new THREE.Vector3(dx, -0.05, dz).normalize();
 plane.root.position.copy(cam.position).addScaledVector(fw, 22).add(new THREE.Vector3(0, -4, 0));
 plane.root.lookAt(plane.root.position.clone().sub(fw)); // nose -Z toward fw
 plane.root.rotateZ(-0.4);
 w.scene.add(plane.root);
-w.update(0.016, cam.position, null, plane.root.position);
+w.update(+(P.get('time') || 0.016), cam.position, null, P.get('t') === 'none' ? cam.position : plane.root.position);
 w.clouds.sort(cam.position);
 r.render(w.scene, cam);
 document.title = 'build ' + tBuild.toFixed(0) + 'ms calls ' + r.info.render.calls + ' tris ' + r.info.render.triangles;
+window.__world = w;
 window.__done = true;
 </script></body></html>

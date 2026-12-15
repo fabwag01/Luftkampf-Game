@@ -78,6 +78,23 @@ function makeKanal() {
     { kind: 'radar', x: 3600, z: coastE(3600) - 900, rot: 0.2 },
     { kind: 'pier', x: 1800, z: coastE(1800) + 60, rot: 0 },
   ];
+  // Low-Poly-Ausstattung: Bunker an der Steilküste, Bauernhöfe, Fischerboote, Pappelreihen
+  const extras = [];
+  for (let x = -6600; x <= 6600; x += 620) {
+    if (Math.abs(x - 1800) < 550) continue;
+    const xx = x + 120 * vr.noise(x / 500, 4);
+    extras.push({ kind: 'bunker', x: xx, z: coastE(xx) - 105, rot: 0 });
+  }
+  villages.forEach((v, i) => {
+    if (v.n > 40) return;
+    for (let k = 0; k < 2; k++) {
+      const a = i * 2.3 + k * 3.1, d = v.r + 260 + 220 * (0.5 + 0.5 * vr.noise(i, k + 7));
+      extras.push({ kind: 'farm', x: v.x + Math.cos(a) * d, z: v.z + Math.sin(a) * d, rot: a * 1.7, mill: (i + k) % 2 === 0 });
+    }
+    const a = i * 1.3 + 0.7, d = v.r + 120;
+    extras.push({ kind: 'poplars', x: v.x + Math.cos(a) * d, z: v.z + Math.sin(a) * d, rot: a + Math.PI / 2, n: 9 });
+  });
+  for (let i = 0; i < 10; i++) extras.push({ kind: 'boat', x: 1800 + (i - 4.5) * 34 + 10 * vr.noise(i, 9), z: coastE(1800) + 120 + (i % 3) * 55, rot: Math.PI / 2 + 0.4 * vr.noise(i, 11) + (i % 2 ? Math.PI : 0) });
   const sr = new Simplex2(5);
   for (let i = 0; i < 7; i++) {
     specials.push({ kind: i % 3 === 0 ? 'destroyer' : 'freighter', x: -5500 + i * 1700 + 300 * sr.noise(i, 0), z: 200 + 1600 * sr.noise(i, 7), rot: Math.PI / 2 + (i % 2 ? Math.PI : 0) + 0.2 * sr.noise(i, 3) });
@@ -91,7 +108,8 @@ function makeKanal() {
     beach: { color: 0xcfc296, h: 2.2 },
     water: { color: 0x24566c, shallow: 0x4d8a83, deep: 0x163e52, opacity: 1, rough: 0.12 },
     clouds: { count: 48, min: 1300, max: 2100, size: [380, 700], tint: 0xffffff },
-    height, color, treeAt, villages, specials,
+    height, color, treeAt, villages, specials, extras,
+    rocks: { n: 500, minH: 1, maxH: 150, steep: [0.45, 0.86], tint: 0xd8d2c4 },
     spawns: { blue: { x: 0, z: -6000, dx: 0, dz: 1 }, red: { x: 0, z: 6000, dx: 0, dz: -1 } },
   };
 }
@@ -112,6 +130,7 @@ function makePazifik() {
   ];
   const SAND = L(0xe0d3a4), WSAND = L(0xd8cc98), JUNGLE = L(0x22451a), JUNGLE2 = L(0x2f5e27), ROCK = L(0x5a4e46), DARK = L(0x2b2522),
     DEEP = L(0x0f2c3a), REEF = L(0xc9c6a0), STRIP = L(0x8a7c5c);
+  const AF = 160; // Höhe des Flugplatz-Plateaus
   const islandProf = (rr, R, H, pw) => (rr < R ? -6 + (H + 6) * Math.pow(1 - rr / R, pw) : -6 - 50 * smoothstep(R, R + 700, rr));
 
   function height(x, z) {
@@ -140,14 +159,17 @@ function makePazifik() {
       }
     }
     // Feldflugplatz
-    const sx = smoothstep(3950, 4050, x) * smoothstep(5450, 5350, x) * smoothstep(3640, 3690, z) * smoothstep(3860, 3810, z);
-    if (sx > 0 && h > 2) h = lerp(h, 14, sx);
+    // Feldflugplatz auf einem Plateau (Piste + Vorfeld) mit flachen Böschungen
+    const sx = smoothstep(3820, 4040, x) * smoothstep(5600, 5380, x) * smoothstep(3480, 3680, z) * smoothstep(4020, 3860, z);
+    const sa = smoothstep(4250, 4450, x) * smoothstep(5200, 5010, x) * smoothstep(3700, 3850, z) * smoothstep(4160, 3970, z); // Vorfeld
+    const sf = Math.max(sx, sa);
+    if (sf > 0 && h > 2) h = lerp(h, AF, sf);
     return h;
   }
 
   function color(x, z, h, ny) {
     if (h < 0) return { c: mixc(REEF, DEEP, smoothstep(-1.5, -28, h)), f: 0 };
-    if (x > 3960 && x < 5440 && z > 3650 && z < 3850 && Math.abs(h - 14) < 1.5) return { c: STRIP, f: 0 };
+    if (((x > 3960 && x < 5440 && z > 3650 && z < 3850) || (x > 4450 && x < 5010 && z > 3840 && z < 3960)) && Math.abs(h - AF) < 1.5) return { c: STRIP, f: 0 };
     if (h < 1.6) return { c: h < 1.0 ? WSAND : SAND, f: 0 };
     let c = mixc(JUNGLE, JUNGLE2, 0.5 + 0.5 * n.noise(x / 400, z / 400));
     if (h > 380) c = mixc(c, ROCK, smoothstep(380, 560, h));
@@ -162,6 +184,7 @@ function makePazifik() {
     if (h < 9) return r < 0.55 ? 'palm' : null;
     if (h > 480) return null;
     if (x > 3940 && x < 5460 && z > 3620 && z < 3880) return null;
+    if (x > 4380 && x < 5080 && z > 3800 && z < 4010) return null;
     return r < 0.6 ? 'jungle' : r < 0.85 ? 'palm' : null;
   }
 
@@ -175,8 +198,16 @@ function makePazifik() {
     { kind: 'destroyer', x: 1300, z: 2300, rot: -0.35 },
     { kind: 'destroyer', x: -900, z: 3500, rot: -0.35 },
     { kind: 'freighter', x: -2400, z: 900, rot: 1.2 },
-    { kind: 'hangars', x: 4700, z: 3930, rot: 0 },
+    { kind: 'hangars', x: 4700, z: 3922, rot: 0 },
   ];
+  const extras = [
+    { kind: 'tower', x: 4500, z: 3915, rot: 0 },
+    { kind: 'radar', x: 4470, z: 3975, rot: 0 },
+    { kind: 'tank', x: 4985, z: 3885, rot: 0 }, { kind: 'tank', x: 4985, z: 3940, rot: 0 },
+    { kind: 'crates', x: 4600, z: 3880, rot: 0.3 }, { kind: 'crates', x: 4880, z: 3955, rot: 1.2 }, { kind: 'crates', x: 4560, z: 3955, rot: 2.2 },
+  ];
+  for (let i = 0; i < 8; i++) extras.push({ kind: 'tent', x: 4880 + (i % 4) * 22, z: 3870 + Math.floor(i / 4) * 30, rot: Math.PI / 2 });
+  for (const [x, z] of [[3900, 3600], [3900, 3900], [5500, 3600], [5500, 3900], [4720, 3600], [4300, 4000], [5150, 4030]]) extras.push({ kind: 'flak', x, z, rot: Math.atan2(x - 4700, z - 3750) });
   return {
     id: 'pazifik', name: 'Pazifik-Atolle', sub: 'Südsee · Mittag',
     desc: 'Türkise Lagunen, ein rauchender Vulkan, Dschungelinseln mit Feldflugplatz und ein Flugzeugträger-Verband.',
@@ -185,7 +216,8 @@ function makePazifik() {
     beach: { color: 0xe3d6a8, h: 3.2 },
     water: { color: 0x1a7d93, shallow: 0x2aa9a6, deep: 0x0a4570, opacity: 1, rough: 0.1 },
     clouds: { count: 55, min: 900, max: 1500, size: [300, 620], tint: 0xffffff },
-    height, color, treeAt, villages, specials, volcano: { x: 2600, z: -1800, h: 700 },
+    height, color, treeAt, villages, specials, extras, volcano: { x: 2600, z: -1800, h: 700 },
+    rocks: { n: 450, minH: 0.5, maxH: 900, steep: [0.4, 0.9], tint: 0x9a8c80 },
     spawns: { blue: { x: 0, z: 6000, dx: 0, dz: -1 }, red: { x: 0, z: -6000, dx: 0, dz: 1 } },
   };
 }
@@ -256,8 +288,11 @@ function makeAlpen() {
   villages.push({ x: 2700, z: -2600, r: 120, n: 12, style: 'chalet', church: true });
   const specials = [
     { kind: 'castle', x: 900, z: zv(900) - 700, rot: 0.3 },
-    { kind: 'dam', x: -4900, z: zv(-4900), rot: 0 },
+    { kind: 'dam', x: -4450, z: zv(-4450), rot: 0 },
   ];
+  // Seilbahn vom Dorf bei x=2100 den Hang hinauf
+  const cz = zv(2100);
+  const extras = [{ kind: 'cablecar', x: 2080, z: cz + 480, x2: 2230, z2: cz + 2250 }];
   return {
     id: 'alpen', name: 'Alpenpass', sub: 'Hochgebirge · Abendlicht',
     desc: 'Enge Täler zwischen 3000ern, ein Bergsee, Dörfer mit Zwiebeltürmen und eine Burg. Ideal für Tiefflug-Duelle.',
@@ -266,7 +301,9 @@ function makeAlpen() {
     beach: { color: 0x8c8474, h: 1.4 },
     water: { color: 0x1f5560, shallow: 0x3d6a5a, deep: 0x123a46, opacity: 1, rough: 0.15 },
     clouds: { count: 40, min: 3900, max: 4700, size: [420, 800], tint: 0xfff2e6 },
-    height, color, treeAt, villages, specials,
+    height, color, treeAt, villages, specials, extras,
+    rocks: { n: 1100, minH: WATER + 5, maxH: 3200, steep: [0.42, 0.85], tint: 0xc8c2ba },
+    huts: 70, valley: zv, treeLineAt: (x, z) => 1750 + 150 * n.noise(x / 900 + 5, z / 900),
     spawns: { blue: { x: -6200, z: zv(-6200), dx: 1, dz: 0 }, red: { x: 6200, z: zv(6200), dx: -1, dz: 0 } },
   };
 }

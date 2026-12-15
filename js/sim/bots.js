@@ -19,6 +19,7 @@ export class BotBrain {
     this.flareCD = 0;
     this.lockT = 0;
     this.noise = new THREE.Vector3();
+    this.noiseTgt = new THREE.Vector3();
     this.noiseT = 0;
     this.react = 0;
     this.jinkT = rand(2, 6);
@@ -54,8 +55,10 @@ export class BotBrain {
     }
     if (this.noiseT <= 0) {
       this.noiseT = rand(0.4, 1.0);
-      this.noise.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(d.aimErr);
+      this.noiseTgt.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(d.aimErr);
     }
+    // Zielfehler gleitet statt zu springen (sonst zuckt das Flugzeug)
+    this.noise.lerp(this.noiseTgt, 1 - Math.exp(-dt * 3));
     _f.set(0, 0, -1).applyQuaternion(e.quat);
     const speed = e.speed || e.vel.length();
     let desired = null;
@@ -221,9 +224,11 @@ export class BotBrain {
     // gelegentliches Wackeln
     if (this.jinkT < 0) { this.jinkT = rand(3, 8); }
     this.mode = mode;
-    steerToward(e, desired, c, { pitchGain, minPitch: mode === 'pullup' ? 0 : -0.45 });
-    // Abrissgefahr: Knüppel nachlassen (Propeller-Jäger haben keinen Anstellwinkel-Begrenzer)
-    if (!jet && (e.aoa ?? 0) > (e.aStall ?? 0.3) * 0.92 && c.pitch > 0.5) c.pitch = 0.5;
+    // Richtungswechsel zwischen Modi weich überblenden
+    this.dirS ??= desired.clone();
+    if (this.dirS.dot(desired) < 0.2 || mode === 'pullup' || mode === 'avoid') this.dirS.copy(desired);
+    else this.dirS.lerp(desired, 1 - Math.exp(-dt * (mode === 'attack' ? 14 : 4))).normalize();
+    steerToward(e, this.dirS, c, { minPitch: mode === 'pullup' ? 0 : -0.6, dt, pitchK: pitchGain > 4 ? 3 : 2.5 });
     if (mode === 'pullup' && agl < 200) c.roll *= 1.4;
     c.throttle = throttle;
     c.roll = clamp(c.roll, -1, 1);

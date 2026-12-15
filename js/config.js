@@ -91,7 +91,7 @@ export const BOT_NAMES = [
 ];
 
 export const DIFFICULTY = {
-  easy: { name: 'Rekrut', aimErr: 0.016, react: 0.8, fireCone: 5, evade: 0.35, flareP: 0.35, skill: 0.55 },
-  normal: { name: 'Veteran', aimErr: 0.0065, react: 0.45, fireCone: 4.5, evade: 0.65, flareP: 0.6, skill: 0.78 },
-  hard: { name: 'Fliegerass', aimErr: 0.003, react: 0.22, fireCone: 4, evade: 0.9, flareP: 0.85, skill: 0.95 },
+  easy: { name: 'Rekrut', aimErr: 0.02, react: 0.8, fireCone: 5, evade: 0.35, flareP: 0.35, skill: 0.55 },
+  normal: { name: 'Veteran', aimErr: 0.0095, react: 0.45, fireCone: 4.5, evade: 0.65, flareP: 0.6, skill: 0.78 },
+  hard: { name: 'Fliegerass', aimErr: 0.0045, react: 0.22, fireCone: 4, evade: 0.9, flareP: 0.85, skill: 0.95 },
 };
